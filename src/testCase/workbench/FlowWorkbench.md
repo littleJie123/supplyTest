@@ -23,4 +23,13 @@
 
 1. `/app/workbench/getWorkbench`：按门店类型查询系统工作台，`type in (store, all)`。盘点在订货前面，订货组内库存在订单前面。供应商工作台不返回。
 2. `/app/workbenchUser/getWorkbenchUser`：没有个人配置时，同样按门店类型过滤后，按系统 `groupSort`、`sort` 分组返回。已删除的、供应商类型的不返回。`workbench` 只含 `workbenchId`、`name`、`imageKey`、`url`、`routersKey`。
-3. `/app/workbenchUser/saveWorkbenchUser`：分组下标写入 `groupSort`，组内下标写入 `sort`。按 `groupName` + `workbenchId` 唯一，同一个工作台可以出现在多个分组；同组重复只保留后一次的位置。已删除的系统工作台不出现。从某个分组拿掉后，其它分组里的同一工作台还在；再放回去时恢复原来的记录。
+3. `/app/workbenchUser/saveWorkbenchUser`：分组下标写入 `groupSort`，组内下标写入 `sort`。按 `groupName` + `workbenchId` 唯一，同一个工作台可以出现在多个分组；同组重复只保留后一次的位置。已删除的系统工作台不出现。从某个分组拿掉后，其它分组里的同一工作台还在；再放回去时恢复原来的记录。保存前没有 `workbench_userinfo`。保存后按当前用户和门店写入一条，`maxWorkbenchId` 是未删除且 `type in (store, all)` 的最大 `workbenchId`。刚保存时 `needUpdate` 为 false。
+
+## 更新提醒
+
+1. 再新增一条 id 更大的供应商工作台。门店查询的 `needUpdate` 仍为 false，已保存的 `maxWorkbenchId` 不变，供应商工作台不返回。
+2. 再新增一条 id 更大的门店工作台。`needUpdate` 为 true。用户配置仍是原来的自定义分组，新项还没保存进去。
+3. `/app/workbenchUser/dontRemind` 只传 `warehouseId`。`maxWorkbenchId` 改成这条门店工作台的 id，不是供应商那条。之后 `needUpdate` 为 false，用户配置不变。
+4. 删除用户配置里的库存。库存从两个分组里消失，盘点和订单还在，`needUpdate` 为 false。
+5. 再新增一条 id 更大的门店工作台。用户配置还在，`needUpdate` 为 true。
+6. 删掉用户配置里剩下的盘点和订单。引用全部删除，视为没有用户配置：按系统工作台返回，包含后来新增的门店项，不含已删除项和供应商项。此时系统最大 id 已经大于保存值，但 `needUpdate` 为 false。

@@ -105,6 +105,17 @@ function expectMaterialLine(product: any, productName: string, materialName: str
   )
 }
 
+/** 和 DateUtil.parse 同一天的 0 点，用来写 bussinessDate。 */
+function dayTime(day: string): number {
+  let date = new Date()
+  date.setDate(1)
+  date.setFullYear(parseInt(day.substring(0, 4)))
+  date.setMonth(parseInt(day.substring(5, 7)) - 1)
+  date.setDate(parseInt(day.substring(8, 10)))
+  date.setHours(0, 0, 0, 0)
+  return date.getTime()
+}
+
 function round2(num: number): number {
   let x = num * 100
   let ret = Math.round(x)
@@ -795,6 +806,9 @@ export default class extends TestCase {
       this.checkMaterialExcel(),
       this.checkProductExcel(),
       this.checkPsiExcel(),
+      this.checkMaterialAmountExcel(),
+      this.checkMaterialAmountCategory(),
+      this.checkMaterialAmountNotInBom(),
       this.checkStockRecordCost('流水金额9月', '2026-09-01', '2026-09-30', {
         Instock: 16796,
         Back: 350,
@@ -815,7 +829,9 @@ export default class extends TestCase {
       ...this.checkNoBomProduct(),
       ...this.checkInstockList(),
       ...this.checkMaterialSearch(),
-      ...this.checkSchStockRecord()
+      ...this.checkSchStockRecord(),
+      ...this.checkZeroChange(),
+      ...this.checkSalesRecordBom()
     ]
   }
 
@@ -2181,6 +2197,199 @@ export default class extends TestCase {
   }
 
   /**
+   * 物料成本下载。一个 sheet。数量按默认采购单位。出库是实际消耗。
+   * 每组只有数量和金额，没有单价。
+   */
+  private checkMaterialAmountExcel(): MultiSheetDownloadAction {
+    let expects: { [name: string]: any } = {
+      牛肉: {
+        '分类名称': '肉类', '规格': '1包=100克', '单位': '包',
+        '期初数量': 10, '期初金额': 2000,
+        '采购数量': 26.5, '采购金额': 7240,
+        '出库数量': 35.5, '出库金额': 9200,
+        '期末数量': 1, '期末金额': 40,
+        '理论消耗数量': 24, '理论消耗金额': 5760,
+        '其他耗用数量': 0, '其他耗用金额': 0,
+        '实际成本数量': 35.5, '实际成本金额': 9200,
+        '成本差数量': 11.5, '成本差金额': 3440,
+        '理论期末数量': 12.5, '理论期末金额': 3480
+      },
+      羊肉: {
+        '分类名称': '肉类', '规格': '1包=100克', '单位': '包',
+        '期初数量': 10, '期初金额': 1500,
+        '采购数量': 18.1, '采购金额': 4380,
+        '出库数量': 27.1, '出库金额': 5520,
+        '期末数量': 1, '期末金额': 360,
+        '理论消耗数量': 28, '理论消耗金额': 3360,
+        '其他耗用数量': 0, '其他耗用金额': 0,
+        '实际成本数量': 27.1, '实际成本金额': 5520,
+        '成本差数量': -0.9, '成本差金额': 2160,
+        '理论期末数量': 0.1, '理论期末金额': 2520
+      },
+      白菜: {
+        '分类名称': '蔬菜', '规格': '1斤=500克', '单位': '斤',
+        '期初数量': 20, '期初金额': 2000,
+        '采购数量': 20, '采购金额': 3000,
+        '出库数量': 39, '出库金额': 4800,
+        '期末数量': 1, '期末金额': 200,
+        '理论消耗数量': 4, '理论消耗金额': 320,
+        '其他耗用数量': 5, '其他耗用金额': 500,
+        '实际成本数量': 34, '实际成本金额': 4300,
+        '成本差数量': 30, '成本差金额': 3980,
+        '理论期末数量': 36, '理论期末金额': 4680
+      },
+      萝卜: {
+        '分类名称': '蔬菜', '规格': '1斤=500克', '单位': '斤',
+        '期初数量': 20, '期初金额': 1000,
+        '采购数量': 20, '采购金额': 1500,
+        '出库数量': 39, '出库金额': 2400,
+        '期末数量': 1, '期末金额': 100,
+        '理论消耗数量': 4.8, '理论消耗金额': 288,
+        '其他耗用数量': 4, '其他耗用金额': 200,
+        '实际成本数量': 35, '实际成本金额': 2200,
+        '成本差数量': 30.2, '成本差金额': 1912,
+        '理论期末数量': 35.2, '理论期末金额': 2212
+      },
+      塑料杯: {
+        '分类名称': '蔬菜', '规格': '个', '单位': '个',
+        '期初数量': 0, '期初金额': 0,
+        '采购数量': 8, '采购金额': 16,
+        '出库数量': 4, '出库金额': 8,
+        '期末数量': 4, '期末金额': 8,
+        '理论消耗数量': 0, '理论消耗金额': 0,
+        '其他耗用数量': 0, '其他耗用金额': 0,
+        '实际成本数量': 4, '实际成本金额': 8,
+        '成本差数量': 4, '成本差金额': 8,
+        '理论期末数量': 8, '理论期末金额': 16
+      },
+      番茄: {
+        '分类名称': '蔬菜', '规格': '个', '单位': '个',
+        '期初数量': 0, '期初金额': 0,
+        '采购数量': 20, '采购金额': 240,
+        '出库数量': 20, '出库金额': 240,
+        '期末数量': 0, '期末金额': 0,
+        '理论消耗数量': 20, '理论消耗金额': 200,
+        '其他耗用数量': 0, '其他耗用金额': 0,
+        '实际成本数量': 20, '实际成本金额': 240,
+        '成本差数量': 0, '成本差金额': 40,
+        '理论期末数量': 0, '理论期末金额': 40
+      },
+      鸡蛋: {
+        '分类名称': '蛋类', '规格': '个', '单位': '个',
+        '期初数量': 0, '期初金额': 0,
+        '采购数量': 10, '采购金额': 60,
+        '出库数量': 10, '出库金额': 60,
+        '期末数量': 0, '期末金额': 0,
+        '理论消耗数量': 30, '理论消耗金额': 240,
+        '其他耗用数量': 0, '其他耗用金额': 0,
+        '实际成本数量': 10, '实际成本金额': 60,
+        '成本差数量': -20, '成本差金额': -180,
+        '理论期末数量': -20, '理论期末金额': -180
+      },
+      洋葱: {
+        '分类名称': '蔬菜', '规格': '1斤=500克', '单位': '斤',
+        '期初数量': 0, '期初金额': 0,
+        '采购数量': 10, '采购金额': 100,
+        '出库数量': 10, '出库金额': 100,
+        '期末数量': 0, '期末金额': 0,
+        '理论消耗数量': 2.8, '理论消耗金额': 28,
+        '其他耗用数量': 0, '其他耗用金额': 0,
+        '实际成本数量': 10, '实际成本金额': 100,
+        '成本差数量': 7.2, '成本差金额': 72,
+        '理论期末数量': 7.2, '理论期末金额': 72
+      }
+    }
+    let order = ['牛肉', '羊肉', '白菜', '萝卜', '番茄', '洋葱', '鸡蛋', '塑料杯']
+    return new MultiSheetDownloadAction({
+      name: '物料成本下载',
+      url: '/app/state2/listMaterialAmount',
+      param: {
+        __download: 1,
+        begin: '2026-09-01',
+        end: '2026-09-30',
+        warehouseId: '${warehouse.warehouseId}',
+        warehouseGroupId: '${warehouse.warehouseGroupId}'
+      }
+    }, {
+      check(sheets: any) {
+        let sheetNames = Object.keys(sheets ?? {})
+        CheckUtil.expectEqual(sheetNames.length, 1, `应只有一个sheet，实际${sheetNames.join(',')}`)
+        CheckUtil.expectEqual(sheetNames[0], '物料成本', `sheet应为物料成本，实际${sheetNames[0]}`)
+        let rows: any[] = sheets['物料成本'] ?? []
+        let header = Object.keys(rows[0] ?? {})
+        for (let col of header) {
+          CheckUtil.expectEqual(
+            col.indexOf('单价') < 0 && col.indexOf('价格') < 0,
+            true,
+            `不应有列${col}`
+          )
+        }
+        CheckUtil.expectEqual(rows.length, order.length + 1, `应为${order.length}个物料加汇总，实际${rows.length}`)
+        let got = rows.filter(row => row['物料名称'] != '汇总').map(row => row['物料名称']).join(',')
+        CheckUtil.expectEqual(got, order.join(','), `应按amount倒序，实际${got}`)
+        for (let name of order) {
+          expectExcel(rows.find(row => row['物料名称'] == name), name, expects[name])
+        }
+        expectExcel(rows.find(row => row['物料名称'] == '汇总'), '汇总', {
+          '期初金额': 6500,
+          '采购金额': 16536,
+          '出库金额': 22328,
+          '期末金额': 708,
+          '理论消耗金额': 10196,
+          '其他耗用金额': 700,
+          '实际成本金额': 21628,
+          '成本差金额': 11432,
+          '理论期末金额': 12840
+        })
+      }
+    })
+  }
+
+  /** 下载沿用分类条件。肉类只有牛肉、羊肉，仍按 amount 倒序。 */
+  private checkMaterialAmountCategory(): MultiSheetDownloadAction {
+    return new MultiSheetDownloadAction({
+      name: '物料成本下载肉类',
+      url: '/app/state2/listMaterialAmount',
+      param: {
+        __download: 1,
+        begin: '2026-09-01',
+        end: '2026-09-30',
+        warehouseId: '${warehouse.warehouseId}',
+        warehouseGroupId: '${warehouse.warehouseGroupId}',
+        categoryId: '${categoryMap.肉类}'
+      }
+    }, {
+      check(sheets: any) {
+        let rows: any[] = sheets?.['物料成本'] ?? []
+        let got = rows.filter(row => row['物料名称'] != '汇总').map(row => row['物料名称']).join(',')
+        CheckUtil.expectEqual(got, '牛肉,羊肉', `肉类下载应为牛肉,羊肉，实际${got}`)
+      }
+    })
+  }
+
+  /** 下载沿用 notInBom。9月不在销售副本里的只有塑料杯。 */
+  private checkMaterialAmountNotInBom(): MultiSheetDownloadAction {
+    return new MultiSheetDownloadAction({
+      name: '物料成本下载非BOM',
+      url: '/app/state2/listMaterialAmount',
+      param: {
+        __download: 1,
+        begin: '2026-09-01',
+        end: '2026-09-30',
+        warehouseId: '${warehouse.warehouseId}',
+        warehouseGroupId: '${warehouse.warehouseGroupId}',
+        notInBom: true
+      }
+    }, {
+      check(sheets: any) {
+        let rows: any[] = sheets?.['物料成本'] ?? []
+        let got = rows.filter(row => row['物料名称'] != '汇总').map(row => row['物料名称']).join(',')
+        CheckUtil.expectEqual(got, '塑料杯', `非BOM下载应为塑料杯，实际${got}`)
+      }
+    })
+  }
+
+  /**
    * 餐厅端统计时间。待入库按发单时间，已入库按入库时间。
    * 番茄只发单，时间是 10月1日。塑料杯已入库，发单 10月2日、入库 10月3日。
    */
@@ -2565,7 +2774,6 @@ export default class extends TestCase {
     return [
       new Action({
         name: '白菜全部入库',
-        highlight: true,
         url: '/app/state2/schStockRecord',
         param: sch('allInstock', '白菜', '2026-09-02', '2026-09-06')
       }, {
@@ -2592,7 +2800,6 @@ export default class extends TestCase {
       }),
       new Action({
         name: '白菜9月2日入库流水',
-        highlight: true,
         url: '/app/state2/schStockRecord',
         param: sch('Instock', '白菜', '2026-09-02', '2026-09-02')
       }, {
@@ -2609,7 +2816,6 @@ export default class extends TestCase {
       }),
       new Action({
         name: '入库流水对应订单',
-        highlight: true,
         url: '/app/state2/getNoteByStockRecordId',
         param: { stockRecordId: '${cabbageInstockId}' }
       }, {
@@ -2629,12 +2835,12 @@ export default class extends TestCase {
             true,
             '订单应有增加人'
           )
+          CheckUtil.expectEqual(data.supplier?.name, '供应商1', `供应商应为供应商1，实际${data.supplier?.name}`)
           CheckUtil.expectEqual(data.addUser == null, true, '不应返回addUser')
         }
       }),
       new Action({
         name: '查询白菜报损流水原值',
-        highlight: true,
         url: '/free/query',
         param: {
           array: [{
@@ -2669,7 +2875,6 @@ export default class extends TestCase {
       }),
       new Action({
         name: '白菜报损流水',
-        highlight: true,
         url: '/app/state2/schStockRecord',
         param: sch('otherUse', '白菜', '2026-09-06', '2026-09-06')
       }, {
@@ -2693,7 +2898,6 @@ export default class extends TestCase {
       }),
       new Action({
         name: '报损流水对应单据',
-        highlight: true,
         url: '/app/state2/getNoteByStockRecordId',
         param: { stockRecordId: '${cabbageUseId}' }
       }, {
@@ -2714,7 +2918,6 @@ export default class extends TestCase {
       }),
       new Action({
         name: '白菜销售流水',
-        highlight: true,
         url: '/app/state2/schStockRecord',
         param: sch('sales', '白菜', '2026-09-03', '2026-09-03')
       }, {
@@ -2731,13 +2934,203 @@ export default class extends TestCase {
       }),
       new Action({
         name: '销售流水没有单据',
-        highlight: true,
         url: '/app/state2/getNoteByStockRecordId',
         param: { stockRecordId: '${cabbageSalesId}' }
       }, {
         check(result) {
           let bill = result.result ?? {}
           CheckUtil.expectEqual(bill.type == null && bill.data == null, true, `销售流水不应返回单据，实际${JSON.stringify(bill)}`)
+        }
+      })
+    ]
+  }
+
+  /**
+   * 查看某物料的销售副本。一份的数量和单价留在行上，theory 乘售卖份数，系数不变。
+   * 清炒萝卜这时已经补过 BOM。
+   */
+  private checkSalesRecordBom(): BaseTest[] {
+    let line = (product: string, saleCnt: number, salesDate: string, portion: {
+      cnt: number
+      buyUnitFee: number
+      price: number
+      stockBuyUnitFee: number
+      cost: number
+    }) => ({
+      product,
+      saleCnt,
+      salesDate,
+      cnt: portion.cnt,
+      buyUnitFee: portion.buyUnitFee,
+      price: portion.price,
+      stockBuyUnitFee: portion.stockBuyUnitFee,
+      theoryCnt: saleCnt * portion.cnt,
+      theoryFee: portion.buyUnitFee,
+      theoryCost: saleCnt * portion.cost
+    })
+    let query = (
+      name: string,
+      material: string,
+      begin: string,
+      end: string,
+      lines: Array<ReturnType<typeof line>>
+    ) => {
+      return new Action({
+        name,
+        highlight: true,
+        url: '/app/state2/listSalesRecordBom',
+        param: {
+          warehouseId: '${warehouse.warehouseId}',
+          begin,
+          end,
+          materialId: `\${materialMap.${material}.materialId}`,
+          pageSize: 20
+        }
+      }, {
+        check(result) {
+          let content: any[] = result.result?.content ?? []
+          CheckUtil.expectEqual(content.length, lines.length, `${name}应为${lines.length}行，实际${content.length}`)
+          let ids: number[] = []
+          for (let expect of lines) {
+            let row = content.find(item => item?.salesRecord?.product?.name == expect.product)
+            CheckUtil.expectEqual(row != null, true, `${name}应有${expect.product}`)
+            if (row == null) {
+              continue
+            }
+            CheckUtil.expectEqual(row.name, material, `${name}${expect.product}物料名应为${material}，实际${row.name}`)
+            CheckUtil.expectEqual(row.unitsId != null && row.stockUnitsId != null, true, `${name}${expect.product}应有单位`)
+            CheckUtil.expectEqual(Array.isArray(row.buyUnit) && row.buyUnit.length > 0, true, `${name}${expect.product}应有规格`)
+            CheckUtil.expectEqual(row.salesRecord.product.scaleName ?? '', '', `${name}${expect.product}规格名`)
+            let salesRecordId = Number(row.salesRecord.salesRecordId)
+            CheckUtil.expectEqual(salesRecordId > 0, true, `${name}${expect.product}应有销售记录，实际${row.salesRecord.salesRecordId}`)
+            CheckUtil.expectEqual(ids.indexOf(salesRecordId) < 0, true, `${name}销售记录重复${salesRecordId}`)
+            ids.push(salesRecordId)
+            CheckUtil.expectEqual(String(row.salesRecord.salesDate ?? '').substring(0, 10), expect.salesDate, `${name}${expect.product}销售日期应为${expect.salesDate}，实际${row.salesRecord.salesDate}`)
+            CheckUtil.expectEqual(Number(row.salesRecord.cnt), expect.saleCnt, `${name}${expect.product}份数应为${expect.saleCnt}，实际${row.salesRecord.cnt}`)
+            CheckUtil.expectEqual(
+              StockUtil.isEq(
+                { cnt: Number(row.cnt), buyUnitFee: Number(row.buyUnitFee) },
+                { cnt: expect.cnt, buyUnitFee: expect.buyUnitFee }
+              ),
+              true,
+              `${name}${expect.product}一份数量`
+            )
+            CheckUtil.expectEqual(Number(row.buyUnitFee), expect.buyUnitFee, `${name}${expect.product}一份系数应为${expect.buyUnitFee}，实际${row.buyUnitFee}`)
+            CheckUtil.expectEqual(
+              StockUtil.isEqPrice(
+                { price: Number(row.price), buyUnitFee: Number(row.stockBuyUnitFee) },
+                { price: expect.price, buyUnitFee: expect.stockBuyUnitFee }
+              ),
+              true,
+              `${name}${expect.product}单价`
+            )
+            CheckUtil.expectEqual(Number(row.stockBuyUnitFee), expect.stockBuyUnitFee, `${name}${expect.product}单价系数应为${expect.stockBuyUnitFee}，实际${row.stockBuyUnitFee}`)
+            CheckUtil.expectEqual(
+              StockUtil.isEq(
+                { cnt: Number(row.theory?.cnt), buyUnitFee: Number(row.theory?.buyUnitFee) },
+                { cnt: expect.theoryCnt, buyUnitFee: expect.theoryFee }
+              ),
+              true,
+              `${name}${expect.product}理论数量`
+            )
+            CheckUtil.expectEqual(Number(row.theory?.buyUnitFee), expect.theoryFee, `${name}${expect.product}理论系数应为${expect.theoryFee}，实际${row.theory?.buyUnitFee}`)
+            CheckUtil.expectEqual(Number(row.theory?.cost), expect.theoryCost, `${name}${expect.product}理论金额应为${expect.theoryCost}，实际${row.theory?.cost}`)
+          }
+        }
+      })
+    }
+    return [
+      query('牛肉9月理论成本', '牛肉', '2026-09-01', '2026-09-30', [
+        line('红烧牛肉', 80, '2026-09-03', { cnt: 30, buyUnitFee: 100, price: 240, stockBuyUnitFee: 1, cost: 72 })
+      ]),
+      query('羊肉9月理论成本', '羊肉', '2026-09-01', '2026-09-30', [
+        line('羊肉炒白菜', 100, '2026-09-03', { cnt: 10, buyUnitFee: 100, price: 120, stockBuyUnitFee: 1, cost: 12 }),
+        line('萝卜煮羊肉', 60, '2026-09-03', { cnt: 30, buyUnitFee: 100, price: 120, stockBuyUnitFee: 1, cost: 36 })
+      ]),
+      query('羊肉9月9日没有销售', '羊肉', '2026-09-09', '2026-09-09', []),
+      query('洋葱9月9日理论成本', '洋葱', '2026-09-09', '2026-09-09', [
+        line('洋葱按斤', 2, '2026-09-09', { cnt: 1, buyUnitFee: 1, price: 10, stockBuyUnitFee: 1, cost: 10 }),
+        line('洋葱按克', 4, '2026-09-09', { cnt: 100, buyUnitFee: 500, price: 10, stockBuyUnitFee: 1, cost: 2 })
+      ]),
+      query('萝卜9月理论成本', '萝卜', '2026-09-01', '2026-09-30', [
+        line('萝卜煮羊肉', 60, '2026-09-03', { cnt: 40, buyUnitFee: 500, price: 60, stockBuyUnitFee: 1, cost: 4.8 }),
+        line('清炒萝卜', 20, '2026-09-03', { cnt: 1, buyUnitFee: 1, price: 50, stockBuyUnitFee: 1, cost: 50 })
+      ]),
+      query('塑料杯没有副本', '塑料杯', '2026-09-01', '2026-09-30', [])
+    ]
+  }
+
+  /**
+   * 只有数量和金额变动都是 0 的流水时，物料不进入 9 月列表。
+   * 原来的 8 个物料和金额倒序不变。
+   */
+  private checkZeroChange(): BaseTest[] {
+    return [
+      new Action({
+        name: '增加仅零流水物料',
+        url: '/free/add',
+        param: {
+          table: 'material',
+          array: [{
+            name: '仅零流水',
+            isDel: 0,
+            unitsId: 0,
+            stockUnitsId: 0,
+            buyUnitId: 0,
+            warehouseGroupId: '${warehouse.warehouseGroupId}'
+          }]
+        }
+      }, {
+        buildVariable(result) {
+          let rows: any[] = result.result ?? []
+          return { zeroMaterialId: rows[0]?.materialId }
+        }
+      }),
+      new Action({
+        name: '插入全0流水',
+        remark: '9月15日 cntOfChange 和 costOfChange 都是 0',
+        url: '/free/add',
+        param: {
+          table: 'stock_record',
+          array: [{
+            materialId: '${zeroMaterialId}',
+            warehouseId: '${warehouse.warehouseId}',
+            warehouseGroupId: '${warehouse.warehouseGroupId}',
+            isDel: 0,
+            type: 'otherUse',
+            bussinessDate: dayTime('2026-09-15'),
+            cntOfChange: 0,
+            costOfChange: 0,
+            cnt: 0,
+            cost: 0,
+            buyUnitFee: 1,
+            afterCost: 0
+          }]
+        }
+      }),
+      new Action({
+        name: '全0流水不进物料成本',
+        url: '/app/state2/listMaterialAmount',
+        param: {
+          warehouseId: '${warehouse.warehouseId}',
+          begin: '2026-09-01',
+          end: '2026-09-30',
+          pageSize: 100
+        }
+      }, {
+        check(result) {
+          let content: any[] = result.result?.content ?? []
+          let names = content.map(row => row.name)
+          CheckUtil.expectEqual(
+            names.indexOf('仅零流水') < 0,
+            true,
+            `仅零流水不应出现，实际${names.join(',')}`
+          )
+          CheckUtil.expectEqual(
+            names.join(','),
+            '牛肉,羊肉,白菜,萝卜,番茄,洋葱,鸡蛋,塑料杯',
+            `物料顺序应为金额倒序，实际${names.join(',')}`
+          )
         }
       })
     ]

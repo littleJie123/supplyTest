@@ -6,20 +6,25 @@ import PreTest from "../PreTest";
 
 /** 与 IsDelUtil.S_OnDelProduct 一致：随餐品删除的 BOM */
 const BOM_ON_DEL_PRODUCT = 3;
+/** 与 IsDelUtil.S_Del 一致：已删除列表只查这个值 */
+const PRODUCT_DEL = 1;
+/** 与 IsDelUtil.S_Forever 一致：永久删除 */
+const PRODUCT_FOREVER = 9999;
 /** 单条 BOM：cnt=10、buyUnitFee=1、price=2、stockBuyUnitFee=1，成本 20 */
 const ONE_BOM_COST = 20;
 const TWO_BOM_COST = 40;
 
 /**
- * /app/product/listDelProduct、/app/product/restoreDelProduct
- * 删除后出现在已删除列表；恢复餐品，以及物料仍在的 BOM。
+ * /app/product/listDelProduct、/app/product/restoreDelProduct、/app/product/forEverDelProduct
+ * 删除后出现在已删除列表（只含 isDel=1）；恢复餐品，以及物料仍在的 BOM。
  * 同名同规格不能恢复。物料已删除的 BOM 保持 isDel=S_OnDelProduct。
  * 恢复物料时，同名未删除物料存在则拒绝恢复。
+ * 永久删除后 isDel=9999，已删除列表和有效列表都没有该餐品。
  */
 export default class extends TestCase {
   constructor() {
     super({
-      remark: '餐品删除后可查询、可恢复；同名同规格拒绝恢复；物料已删的 BOM 不恢复；恢复物料时同名拒绝'
+      remark: '餐品删除后可查询、可恢复；同名同规格拒绝恢复；物料已删的 BOM 不恢复；恢复物料时同名拒绝；永久删除后不在已删除列表'
     })
   }
 
@@ -34,7 +39,8 @@ export default class extends TestCase {
       ...buildOtherScale(),
       ...buildSameName(),
       ...buildMaterialDeleted(),
-      ...buildMaterialNameRepeat()
+      ...buildMaterialNameRepeat(),
+      ...buildForeverDel()
     ]
   }
 }
@@ -151,6 +157,29 @@ function buildMaterialDeleted(): BaseTest[] {
   ]
 }
 
+function buildForeverDel(): BaseTest[] {
+  const name = '糖醋里脊';
+  const scaleName = '大份';
+  return [
+    addProduct(name, scaleName, 'foreverProductId'),
+    delProduct('foreverProductId', '删除糖醋里脊'),
+    listDeleted(name, scaleName, {
+      title: '普通删除后已删除列表能查到糖醋里脊',
+      deleted: true
+    }),
+    foreverDel('foreverProductId', '永久删除糖醋里脊'),
+    checkProduct('foreverProductId', PRODUCT_FOREVER, '永久删除后isDel为9999'),
+    listDeleted(name, scaleName, {
+      title: '永久删除后已删除列表没有糖醋里脊',
+      deleted: false
+    }),
+    listAlive(name, scaleName, {
+      title: '永久删除后有效列表没有糖醋里脊',
+      missing: true
+    })
+  ]
+}
+
 function buildMaterialNameRepeat(): BaseTest[] {
   return [
     new AddMaterial('白菜', {
@@ -229,6 +258,16 @@ function delProduct(productVar: string, name: string): BaseTest {
   })
 }
 
+function foreverDel(productVar: string, name: string): BaseTest {
+  return new Action({
+    name,
+    url: '/app/product/forEverDelProduct',
+    param: {
+      productId: '${' + productVar + '}'
+    }
+  })
+}
+
 function restoreProduct(productVar: string, name: string): BaseTest {
   return new Action({
     name,
@@ -272,7 +311,7 @@ function listDeleted(name: string, scaleName: string, opt: {
       let row = findProduct(contentOf(result), name, scaleName)
       if (opt.deleted) {
         CheckUtil.expectEqual(row != null, true, name + scaleName + '应在已删除列表')
-        CheckUtil.expectEqual(Number(row.isDel) != 0, true, 'isDel 应不为 0，实际=' + row.isDel)
+        CheckUtil.expectEqual(Number(row.isDel), PRODUCT_DEL, '已删除列表只含 isDel=1，实际=' + row.isDel)
       } else {
         CheckUtil.expectEqual(row == null, true, name + scaleName + '不应在已删除列表')
       }
@@ -303,6 +342,19 @@ function checkMaterial(name: string, isDel: number, count: number, remark: strin
     },
     check(array) {
       CheckUtil.expectEqual(array.length, count, remark + '，实际=' + array.length)
+    }
+  }]).setRemark(remark)
+}
+
+function checkProduct(productVar: string, isDel: number, remark: string): BaseTest {
+  return new CheckArray([{
+    table: 'product',
+    query: {
+      productId: '${' + productVar + '}',
+      isDel
+    },
+    check(array) {
+      CheckUtil.expectEqual(array.length, 1, remark + '，实际=' + array.length)
     }
   }]).setRemark(remark)
 }

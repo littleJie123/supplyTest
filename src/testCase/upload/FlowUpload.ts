@@ -1047,7 +1047,72 @@ export default class extends TestCase {
           });
         }
       }),
+
+      ...this.buildUploadAndSave(
+        '上传供应商',
+        'supplier',
+        '上传供应商',
+        (importResult, topResult) => {
+          CheckUtil.expectEqual(importResult?.checked, true, '供应商上传 checked 应为 true');
+          let succMsg = topResult?.succMsg ?? importResult?.succMsg;
+          CheckUtil.expectEqual(succMsg, '共导入了2家供应商');
+        }
+      ),
+
+      new Action({
+        name: '校验上传后的供应商',
+        remark: '供应商1已存在则更新；供应商3新插入；供应商2不在本次表格中保持原样',
+        url: '/app/supplier/listSupplier',
+        param: {
+          type: 'supplier',
+          warehouseGroupId: '${warehouse.warehouseGroupId}'
+        }
+      }, {
+        check: (result) => {
+          let content: any[] = result.result?.content ?? [];
+          this.checkSupplierRow(content.find(row => row.name === '供应商1'), {
+            name: '供应商1',
+            mobile: '13800001111',
+            moa: 100,
+            address: '文一路1号',
+            expDate: '2026-12-31'
+          });
+          this.checkSupplierRow(content.find(row => row.name === '供应商3'), {
+            name: '供应商3',
+            mobile: '13800003333',
+            moa: 200,
+            address: '文二路3号',
+            expDate: '2027-01-15'
+          });
+          let old = content.find(row => row.name === '供应商2');
+          CheckUtil.expectEqual(old != null, true, '应仍有供应商2');
+          CheckUtil.expectEqual(
+            old?.mobile == null || String(old.mobile) === '',
+            true,
+            `供应商2不应被本次导入改电话，实际=${old?.mobile}`
+          );
+        }
+      }),
     ];
+  }
+
+  private checkSupplierRow(row: any, opt: {
+    name: string;
+    mobile: string;
+    moa: number;
+    address: string;
+    expDate: string;
+  }) {
+    CheckUtil.expectEqual(row != null, true, `应有供应商 ${opt.name}`);
+    CheckUtil.expectEqual(row.type, 'supplier', `${opt.name} type 应为 supplier`);
+    CheckUtil.expectEqual(String(row.mobile ?? ''), opt.mobile, `${opt.name} 电话`);
+    CheckUtil.expectEqual(Number(row.moa), opt.moa, `${opt.name} 起订金额`);
+    CheckUtil.expectEqual(String(row.address ?? ''), opt.address, `${opt.name} 地址`);
+    CheckUtil.expectEqual(
+      String(row.expDate ?? '').substring(0, 10),
+      opt.expDate,
+      `${opt.name} 到期时间`
+    );
   }
 
   /**

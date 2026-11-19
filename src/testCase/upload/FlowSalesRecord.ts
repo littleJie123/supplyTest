@@ -493,6 +493,16 @@ function prepareDay(result: any): any {
       toNum(Number(record.cnt ?? 0) * Number(record.price ?? 0), 2),
       `上传后销售额应为数量乘售价 productId=${record.productId}`
     )
+    CheckUtil.expectEqual(
+      record.bomCode != null && String(record.bomCode).length == 32,
+      true,
+      `上传后销售记录应写入32位特征码 productId=${record.productId}`
+    )
+    CheckUtil.expectEqual(
+      record.bomCode,
+      product?.bomCode,
+      `上传后销售快照和餐品特征码应相同 productId=${record.productId}`
+    )
   }
   let groups: { [day: string]: any[] } = {}
   for (let record of records) {
@@ -547,8 +557,11 @@ function prepareDay(result: any): any {
   let editCnt = oldCnt + 1
   let batchCnt = oldCnt + 2
   let sums = sumRows(dayRows)
+  let days = Object.keys(groups).sort()
   return {
     salesDay,
+    salesBegin: days[0],
+    salesEnd: days[days.length - 1],
     updateSalesRecordId,
     updateProductId,
     updateProductName: product.name ?? '',
@@ -564,15 +577,20 @@ function prepareDay(result: any): any {
     dayCost: sums.dayCost,
     dayMoney: sums.dayMoney,
     aliveProductCnt: products.filter(row => Number(row.isDel) === 0).length,
-    originalRows: records.map(row => ({
-      salesRecordId: Number(row.salesRecordId),
-      productId: Number(row.productId),
-      cnt: Number(row.cnt ?? 0),
-      cost: Number(row.cost ?? 0),
-      price: Number(row.price ?? 0),
-      money: Number(row.money ?? 0),
-      salesDay: toSalesDay(row.salesDate)
-    })),
+    originalRows: records.map(row => {
+      let productRow = productMap[Number(row.productId)]
+      return {
+        salesRecordId: Number(row.salesRecordId),
+        productId: Number(row.productId),
+        cnt: Number(row.cnt ?? 0),
+        cost: Number(row.cost ?? 0),
+        price: Number(row.price ?? 0),
+        money: Number(row.money ?? 0),
+        salesDay: toSalesDay(row.salesDate),
+        name: productRow?.name ?? '',
+        scaleName: productRow?.scaleName ?? ''
+      }
+    }),
     dayRows: dayRows.map(row => ({
       salesRecordId: Number(row.salesRecordId),
       productId: Number(row.productId),
@@ -589,6 +607,88 @@ function prepareDay(result: any): any {
     dupAdds: [{ productId: updateProductId, cnt: 1 }],
     existAdds: [{ productId: updateProductId, cnt: 1 }],
     batchUpdates: [{ salesRecordId: updateSalesRecordId, productId: updateProductId, cnt: batchCnt }]
+  }
+}
+
+function groupByProduct(rows: any[]): any[] {
+  let map: { [id: number]: any } = {}
+  for (let row of rows ?? []) {
+    if (Number(row.cnt ?? 0) == 0) {
+      continue
+    }
+    let id = Number(row.productId)
+    let item = map[id]
+    if (item == null) {
+      item = {
+        productId: id,
+        name: row.name ?? '',
+        scaleName: row.scaleName ?? '',
+        cnt: 0,
+        cost: 0
+      }
+      map[id] = item
+    }
+    item.cnt += Number(row.cnt ?? 0)
+    item.cost += Number(row.cost ?? 0)
+  }
+  let ret: any[] = []
+  for (let key of Object.keys(map)) {
+    let item = map[Number(key)]
+    item.cost = toNum(item.cost, 4)
+    ret.push(item)
+  }
+  return ret
+}
+
+function rowsOfDay(rows: any[], day: string): any[] {
+  return (rows ?? []).filter(row => row.salesDay == day)
+}
+
+/**
+ * 某餐品销售快照仍和当前配方不一致的最晚销售日。skipDay 表示这一天已经按新配方重算。
+ */
+function lastDiffDay(rows: any[], productId: any, skipDay?: string): string | null {
+  let days: string[] = []
+  for (let row of rows ?? []) {
+    if (Number(row.productId) != Number(productId)) {
+      continue
+    }
+    if (skipDay != null && row.salesDay == skipDay) {
+      continue
+    }
+    if (row.salesDay) {
+      days.push(row.salesDay)
+    }
+  }
+  days.sort()
+  if (days.length == 0) {
+    return null
+  }
+  return days[days.length - 1]
+}
+
+function checkDiffDay(result: any, expected: string | null, label: string) {
+  let salesDate = result.result?.salesDate
+  if (expected == null) {
+    CheckUtil.expectEqual(salesDate == null, true, `${label}不应有差异日，实际=${salesDate}`)
+    return
+  }
+  CheckUtil.expectEqual(toSalesDay(salesDate), expected, `${label}的差异销售日`)
+}
+
+function checkGroupSales(result: any, rows: any[], label: string) {
+  let content: any[] = result.result?.content ?? []
+  let expects = groupByProduct(rows)
+  CheckUtil.expectEqual(content.length, expects.length, `${label}应为${expects.length}个餐品，实际${content.length}`)
+  for (let expectRow of expects) {
+    let row = content.find(item => Number(item.productId) == expectRow.productId)
+    let title = expectRow.name || `productId=${expectRow.productId}`
+    CheckUtil.expectEqual(row != null, true, `${label}缺少${title}`)
+    expectCnt(row?.cnt, expectRow.cnt, `${label} ${title}销量`)
+    expectPrice(row?.cost, expectRow.cost, `${label} ${title}成本`)
+    CheckUtil.expectEqual(row?.product?.name ?? '', expectRow.name, `${label} ${title}名称`)
+    CheckUtil.expectEqual(row?.product?.scaleName ?? '', expectRow.scaleName, `${label} ${title}规格`)
+    CheckUtil.expectEqual(Number(row?.product?.productId), expectRow.productId, `${label} ${title}的product.productId`)
   }
 }
 
@@ -685,6 +785,91 @@ function buildDayActions(variable: any): BaseTest[] {
         return prepareDay(result)
       }
     }).setHighlight(),
+
+    new Action({
+      name: '上传后没有配方差异',
+      url: '/app/salesRecord/getLastBomDiffDay',
+      param: {
+        warehouseId: '${warehouse.warehouseId}'
+      }
+    }, {
+      check(result) {
+        checkDiffDay(result, null, '上传后')
+      }
+    }).setHighlight(),
+
+    new Action({
+      name: '按餐品汇总上传期间的销量',
+      url: '/app/state2/groupSalesRecord',
+      param: {
+        warehouseId: '${warehouse.warehouseId}',
+        begin: '${salesBegin}',
+        end: '${salesEnd}',
+        pageSize: 100
+      }
+    }, {
+      check(result) {
+        checkGroupSales(result, variable.originalRows, '上传期间')
+      }
+    }).setHighlight(),
+
+    new Action({
+      name: '按餐品汇总当天销量',
+      url: '/app/state2/groupSalesRecord',
+      param: {
+        warehouseId: '${warehouse.warehouseId}',
+        begin: '${salesDay}',
+        end: '${salesDay}',
+        pageSize: 100
+      }
+    }, {
+      check(result) {
+        checkGroupSales(result, rowsOfDay(variable.originalRows, variable.salesDay), '当天')
+      }
+    }).setHighlight(),
+
+    new Action({
+      name: '没有销售的期间餐品合计为空',
+      url: '/app/state2/groupSalesRecord',
+      param: {
+        warehouseId: '${warehouse.warehouseId}',
+        begin: '1999-01-01',
+        end: '1999-01-01',
+        pageSize: 100
+      }
+    }, {
+      check(result) {
+        let content: any[] = result.result?.content ?? []
+        CheckUtil.expectEqual(content.length, 0, `没有销售的期间不应返回餐品，实际${content.length}`)
+      }
+    }),
+
+    new Action({
+      name: '餐品销量合计缺少仓库',
+      url: '/app/state2/groupSalesRecord',
+      exceptHttpStatus: 500,
+      param: {
+        begin: '${salesBegin}',
+        end: '${salesEnd}'
+      }
+    }, {
+      check(result) {
+        let message = errorMessage(result)
+        CheckUtil.expectEqual(message.indexOf('缺少参数warehouseId') >= 0, true, `应提示缺少参数warehouseId，实际=${message}`)
+      }
+    }),
+
+    new Action({
+      name: '差异销售日缺少仓库',
+      url: '/app/salesRecord/getLastBomDiffDay',
+      exceptHttpStatus: 500,
+      param: {}
+    }, {
+      check(result) {
+        let message = errorMessage(result)
+        CheckUtil.expectEqual(message.indexOf('缺少参数warehouseId') >= 0, true, `应提示缺少参数warehouseId，实际=${message}`)
+      }
+    }),
 
     new Action({
       name: '没有销售的日期合计为0',
@@ -923,8 +1108,20 @@ function buildDayActions(variable: any): BaseTest[] {
         let records = (body.salesRecord ?? []).filter(row => toSalesDay(row.salesDate) == variable.salesDay)
         let changed = changedBomsOf(body.bom ?? [])
         let added = findAdded(body.salesRecord ?? [], variable)
+        let productMap = mapById(body.product ?? [], 'productId')
         return {
           ...sumRows(records),
+          aliveRows: (body.salesRecord ?? []).map(row => {
+            let product = productMap[Number(row.productId)]
+            return {
+              productId: Number(row.productId),
+              cnt: Number(row.cnt ?? 0),
+              cost: Number(row.cost ?? 0),
+              salesDay: toSalesDay(row.salesDate),
+              name: product?.name ?? '',
+              scaleName: product?.scaleName ?? ''
+            }
+          }),
           dayRows: records.map(row => ({
             salesRecordId: Number(row.salesRecordId),
             productId: Number(row.productId),
@@ -952,6 +1149,21 @@ function buildDayActions(variable: any): BaseTest[] {
     }),
 
     new Action({
+      name: '批量保存后按餐品汇总销量',
+      url: '/app/state2/groupSalesRecord',
+      param: {
+        warehouseId: '${warehouse.warehouseId}',
+        begin: '${salesBegin}',
+        end: '${salesEnd}',
+        pageSize: 100
+      }
+    }, {
+      check(result) {
+        checkGroupSales(result, variable.aliveRows, '批量保存后')
+      }
+    }).setHighlight(),
+
+    new Action({
       name: '修改当前BOM',
       url: '/app/bom/saveBom',
       param: {
@@ -975,6 +1187,31 @@ function buildDayActions(variable: any): BaseTest[] {
         })
       }
     }).setHighlight(),
+
+    new Action({
+      name: 'BOM变化后查出该餐品最晚差异销售日',
+      url: '/app/salesRecord/getLastBomDiffDay',
+      param: {
+        warehouseId: '${warehouse.warehouseId}',
+        productId: '${updateProductId}'
+      }
+    }, {
+      check(result) {
+        checkDiffDay(result, lastDiffDay(variable.originalRows, variable.updateProductId), '改配方后指定餐品')
+      }
+    }).setHighlight(),
+
+    new Action({
+      name: 'BOM变化后不传餐品也查出同一个差异日',
+      url: '/app/salesRecord/getLastBomDiffDay',
+      param: {
+        warehouseId: '${warehouse.warehouseId}'
+      }
+    }, {
+      check(result) {
+        checkDiffDay(result, lastDiffDay(variable.originalRows, variable.updateProductId), '改配方后全仓')
+      }
+    }),
 
     new Action({
       name: '按当前BOM重算',
@@ -1032,6 +1269,23 @@ function buildDayActions(variable: any): BaseTest[] {
         expectCnt(row.salesRecord?.cnt, variable.batchCnt, '列表数量在重算后不变')
       }
     }),
+
+    new Action({
+      name: '重算当天后差异日跳过这一天',
+      url: '/app/salesRecord/getLastBomDiffDay',
+      param: {
+        warehouseId: '${warehouse.warehouseId}',
+        productId: '${updateProductId}'
+      }
+    }, {
+      check(result) {
+        checkDiffDay(
+          result,
+          lastDiffDay(variable.originalRows, variable.updateProductId, variable.salesDay),
+          '重算当天后'
+        )
+      }
+    }).setHighlight(),
 
     new Action({
       name: '相同BOM再重算',
@@ -1113,6 +1367,72 @@ function buildDayActions(variable: any): BaseTest[] {
       check(result) {
         checkDaySum(result, variable, '覆盖后')
       }
-    })
+    }),
+
+    new Action({
+      name: '增加没配BOM的餐品',
+      url: '/app/product/addProduct',
+      param: {
+        name: '凉拌黄瓜',
+        scaleName: '大份',
+        unitsName: '份',
+        price: 0
+      }
+    }, {
+      buildVariable(result) {
+        return {
+          noBomProductId: result.result.productId
+        }
+      }
+    }),
+
+    new Action({
+      name: '测试ListProduct4SalesRecord noBom',
+      url: '/app/salesRecord/listProduct4SalesRecord',
+      param: warehouseParam()
+    }, {
+      check(result) {
+        let content: any[] = result.result?.content ?? []
+        let noBomRow = content.find(row => Number(row.productId) == Number(variable.noBomProductId))
+        CheckUtil.expectEqual(noBomRow != null, true, '列表应包含没配BOM的餐品')
+        CheckUtil.expectEqual(noBomRow.noBom, true, '没配BOM时 noBom 应为 true')
+        CheckUtil.expectEqual(noBomRow.salesRecord == null, true, '没卖过的餐品不回填销售记录')
+        CheckUtil.expectEqual(noBomRow.noSalesRecordBom, false, '当天没有销售时 noSalesRecordBom 应为 false')
+        let hasBomRow = content.find(row => Number(row.productId) == Number(variable.updateProductId))
+        CheckUtil.expectEqual(hasBomRow != null, true, '列表应包含有BOM的餐品')
+        CheckUtil.expectEqual(hasBomRow.noBom, false, '有BOM时 noBom 应为 false')
+        CheckUtil.expectEqual(hasBomRow.noSalesRecordBom, false, '销售已有BOM副本时 noSalesRecordBom 应为 false')
+      }
+    }).setHighlight(),
+
+    new Action({
+      name: '给没配BOM的餐品记一笔销售',
+      url: '/app/salesRecord/addSalesRecord',
+      param: {
+        productId: '${noBomProductId}',
+        cnt: 2,
+        salesDate: '${salesDay}',
+        warehouseId: '${warehouse.warehouseId}'
+      }
+    }),
+
+    new Action({
+      name: '测试ListProduct4SalesRecord noSalesRecordBom',
+      url: '/app/salesRecord/listProduct4SalesRecord',
+      param: warehouseParam()
+    }, {
+      check(result) {
+        let content: any[] = result.result?.content ?? []
+        let noBomRow = content.find(row => Number(row.productId) == Number(variable.noBomProductId))
+        CheckUtil.expectEqual(noBomRow != null, true, '列表应包含没配BOM的餐品')
+        CheckUtil.expectEqual(noBomRow.salesRecord != null, true, '记销售后应回填销售记录')
+        expectCnt(noBomRow.salesRecord?.cnt, 2, '没配BOM的销售数量')
+        CheckUtil.expectEqual(noBomRow.noBom, true, '当前仍没配BOM，noBom 应为 true')
+        CheckUtil.expectEqual(noBomRow.noSalesRecordBom, true, '当天销售没有BOM副本时 noSalesRecordBom 应为 true')
+        let hasBomRow = content.find(row => Number(row.productId) == Number(variable.updateProductId))
+        CheckUtil.expectEqual(hasBomRow != null, true, '列表应包含有BOM的餐品')
+        CheckUtil.expectEqual(hasBomRow.noSalesRecordBom, false, '销售已有BOM副本时 noSalesRecordBom 应为 false')
+      }
+    }).setHighlight()
   ]
 }

@@ -5,6 +5,7 @@ import FindLastUserId from '../../action/user/FindLastUserId'
 import GetOpenId from '../../action/user/GetOpenId'
 import ChangeWarehouse from '../../action/user/ChangeWarehouse'
 import AddWarehouse from '../../action/warehouse/AddWarehouse'
+import Md5Util from '../../util/Md5Util'
 
 const ORDER_NAME = '_test_订单'
 const STOCK_NAME = '_test_库存'
@@ -12,6 +13,9 @@ const CHECK_NAME = '_test_盘点'
 const GROUP_ORDER = '订货'
 const GROUP_CHECK = '盘点'
 const SUPPLIER_NAME = '_test_供应商'
+const HIGHER_SUPPLIER_NAME = '_test_更高供应'
+const NEW_ITEM_NAME = '_test_新项'
+const LATER_ITEM_NAME = '_test_再新增'
 const TYPE_STORE = 'store'
 const TYPE_ALL = 'all'
 const TYPE_SUPPLIER = 'supplier'
@@ -23,12 +27,12 @@ const KEY_SUPPLIER = '_test_supplier'
 const WORKBENCH_KEYS = ['workbenchId', 'name', 'imageKey', 'url', 'routersKey']
 
 /**
- * 系统工作台增删改查、分组顺序、组内顺序，以及用户工作台查询和保存。
+ * 系统工作台增删改查、分组顺序、组内顺序，以及用户工作台查询、保存和更新提醒。
  * 见同目录 FlowWorkbench.md。
  */
 export default class extends TestCase {
   constructor() {
-    super({ remark: '工作台：新增不填顺序；分组和组内拖拽顺序；用户查询与保存' })
+    super({ remark: '工作台：新增不填顺序；分组和组内拖拽顺序；用户查询、保存和更新提醒' })
   }
 
   getName(): string {
@@ -313,7 +317,8 @@ export default class extends TestCase {
         CheckUtil.expectTrue(stock.ii < order.ii)
         CheckUtil.expectEqual(findPlaced(array, SUPPLIER_NAME) == null, true, '供应商工作台不应返回给门店')
       }),
-      this.getUser('无用户配置时按系统顺序分组返回', (array) => {
+      this.getUser('无用户配置时按系统顺序分组返回', (array, needUpdate) => {
+        CheckUtil.expectEqual(needUpdate, false, '没有用户配置时不提醒')
         let check = findPlaced(array, CHECK_NAME)
         let stock = findPlaced(array, STOCK_NAME)
         let order = findPlaced(array, ORDER_NAME)
@@ -337,6 +342,9 @@ export default class extends TestCase {
         })
         CheckUtil.expectEqual(check.group.groupName, GROUP_CHECK)
       }, true),
+      this.queryUserinfo('保存前没有用户工作台记录', (rows) => {
+        CheckUtil.expectEqual(rows.length, 0, '还没保存时不应有 workbench_userinfo')
+      }),
       this.saveUser('保存用户工作台', '库存同时放在两个分组；订货组末尾重复一次库存；包含已删除的系统工作台', [
         {
           groupName: '自定义盘点',
@@ -355,7 +363,8 @@ export default class extends TestCase {
           ]
         }
       ], true),
-      this.getUser('同一工作台可出现在多个分组', (array) => {
+      this.getUser('同一工作台可出现在多个分组', (array, needUpdate) => {
+        CheckUtil.expectEqual(needUpdate, false, '刚保存时系统最大 id 没有变大')
         CheckUtil.expectEqual(array.length, 2, '只返回用户配置里仍能关联到的分组')
         CheckUtil.expectEqual(array[0].groupName, '自定义盘点')
         CheckUtil.expectEqual(array[1].groupName, '自定义订货')
@@ -393,7 +402,8 @@ export default class extends TestCase {
           ]
         }
       ]),
-      this.getUser('拿掉后库存只留在订货分组', (array) => {
+      this.getUser('拿掉后库存只留在订货分组', (array, needUpdate) => {
+        CheckUtil.expectEqual(needUpdate, false)
         CheckUtil.expectEqual(array.length, 2)
         CheckUtil.expectEqual(array[0].groupName, '自定义盘点')
         CheckUtil.expectEqual(array[1].groupName, '自定义订货')
@@ -419,7 +429,8 @@ export default class extends TestCase {
           ]
         }
       ]),
-      this.getUser('放回后库存再次出现在两个分组', (array) => {
+      this.getUser('放回后库存再次出现在两个分组', (array, needUpdate) => {
+        CheckUtil.expectEqual(needUpdate, false)
         CheckUtil.expectEqual(array.length, 2)
         let checkNames = (array[0].items ?? []).map((item: any) => item.workbench?.name)
         let orderNames = (array[1].items ?? []).map((item: any) => item.workbench?.name)
@@ -428,6 +439,121 @@ export default class extends TestCase {
         CheckUtil.expectEqual(countWorkbench(array, saved.stockId), 2, '库存应再次出现在两个分组')
         CheckUtil.expectEqual(array[0].items.filter((item: any) => item.workbench?.workbenchId == saved.stockId).length, 1)
         CheckUtil.expectEqual(array[1].items.filter((item: any) => item.workbench?.workbenchId == saved.stockId).length, 1)
+      }),
+      this.readStoreMaxId('读取门店适用的最大工作台id', 'storeMaxWorkbenchId'),
+      this.queryUserinfo('保存后记录门店适用的最大id', (rows, variable) => {
+        CheckUtil.expectEqual(rows.length, 1, '一个用户一个门店只有一条')
+        CheckUtil.expectEqual(rows[0].usersId, variable.usersId)
+        CheckUtil.expectEqual(rows[0].warehouseId, variable.warehouse.warehouseId)
+        CheckUtil.expectEqual(rows[0].warehouseGroupId, variable.warehouse.warehouseGroupId)
+        CheckUtil.expectEqual(rows[0].maxWorkbenchId, variable.storeMaxWorkbenchId)
+        CheckUtil.expectEqual(rows[0].isDel, 0)
+      }),
+      this.loginAdmin('再次登录运营平台'),
+      this.addWorkbench('新增更高id的供应商工作台', {
+        name: HIGHER_SUPPLIER_NAME,
+        imageKey: 'img-supplier2',
+        url: '/supplier2',
+        groupName: '供应',
+        routersKey: KEY_SUPPLIER,
+        type: TYPE_SUPPLIER
+      }, 'higherSupplierId'),
+      new RestoreUserToken('切回门店用户看供应商新增'),
+      this.getUser('其它类型的更大id不提醒', (array, needUpdate) => {
+        let variable = this.getVariable()
+        CheckUtil.expectEqual(
+          variable.higherSupplierId > variable.storeMaxWorkbenchId,
+          true,
+          '新供应商 id 应大于门店适用的最大 id'
+        )
+        CheckUtil.expectEqual(needUpdate, false, '供应商工作台不参与本门店最大 id')
+        CheckUtil.expectEqual(array[0].groupName, '自定义盘点')
+        CheckUtil.expectEqual(findPlaced(array, HIGHER_SUPPLIER_NAME) == null, true, '供应商工作台不应返回给门店')
+      }),
+      this.queryUserinfo('查询不改已保存的最大id', (rows, variable) => {
+        CheckUtil.expectEqual(rows.length, 1)
+        CheckUtil.expectEqual(rows[0].maxWorkbenchId, variable.storeMaxWorkbenchId)
+      }),
+      this.loginAdmin('登录运营平台新增门店工作台'),
+      this.addWorkbench('新增门店工作台', {
+        name: NEW_ITEM_NAME,
+        imageKey: 'img-new',
+        url: '/new',
+        groupName: '提醒',
+        routersKey: KEY_STOCK,
+        type: TYPE_STORE
+      }, 'newItemWorkbenchId'),
+      new RestoreUserToken('切回门店用户看新增'),
+      this.getUser('本类型出现更大id时需要提醒', (array, needUpdate) => {
+        let variable = this.getVariable()
+        CheckUtil.expectEqual(variable.newItemWorkbenchId > variable.higherSupplierId, true, '新门店工作台 id 应最大')
+        CheckUtil.expectEqual(needUpdate, true, '本门店类型的最大 id 变大后需要提醒')
+        CheckUtil.expectEqual(array[0].groupName, '自定义盘点')
+        CheckUtil.expectEqual(findPlaced(array, NEW_ITEM_NAME) == null, true, '未保存的新项不在用户配置里')
+      }),
+      this.dontRemind('不再提醒'),
+      this.queryUserinfo('不再提醒后最大id改成当前门店适用值', (rows, variable) => {
+        CheckUtil.expectEqual(rows.length, 1, '仍然只有一条')
+        CheckUtil.expectEqual(rows[0].warehouseGroupId, variable.warehouse.warehouseGroupId)
+        CheckUtil.expectEqual(rows[0].maxWorkbenchId, variable.newItemWorkbenchId)
+        CheckUtil.expectEqual(rows[0].maxWorkbenchId == variable.higherSupplierId, false, '不记入供应商工作台')
+      }),
+      this.getUser('不再提醒后不需要更新', (array, needUpdate) => {
+        CheckUtil.expectEqual(needUpdate, false)
+        CheckUtil.expectEqual(array[0].groupName, '自定义盘点')
+        CheckUtil.expectEqual(findPlaced(array, NEW_ITEM_NAME) == null, true, '不提醒只更新最大 id，不改用户配置')
+      }),
+      this.loginAdmin('登录运营平台删除库存工作台'),
+      this.delWorkbench('删除库存工作台', '${stockWorkbenchId}'),
+      new RestoreUserToken('切回门店用户看部分删除'),
+      this.getUser('已删除的工作台从用户配置中去掉', (array, needUpdate) => {
+        CheckUtil.expectEqual(needUpdate, false)
+        CheckUtil.expectEqual(array.length, 2)
+        CheckUtil.expectEqual(array[0].groupName, '自定义盘点')
+        CheckUtil.expectEqual(array[1].groupName, '自定义订货')
+        let checkNames = (array[0].items ?? []).map((item: any) => item.workbench?.name)
+        let orderNames = (array[1].items ?? []).map((item: any) => item.workbench?.name)
+        CheckUtil.expectEqual(checkNames.join(','), CHECK_NAME)
+        CheckUtil.expectEqual(orderNames.join(','), ORDER_NAME)
+        CheckUtil.expectEqual(findPlaced(array, STOCK_NAME) == null, true, '已删除的库存不应返回')
+      }),
+      this.loginAdmin('登录运营平台再新增门店工作台'),
+      this.addWorkbench('再新增门店工作台', {
+        name: LATER_ITEM_NAME,
+        imageKey: 'img-later',
+        url: '/later',
+        groupName: '提醒',
+        routersKey: KEY_STOCK,
+        type: TYPE_STORE
+      }, 'laterItemWorkbenchId'),
+      new RestoreUserToken('切回门店用户看再次新增'),
+      this.getUser('还有用户配置时更大id继续提醒', (array, needUpdate) => {
+        let variable = this.getVariable()
+        CheckUtil.expectTrue(variable.laterItemWorkbenchId > variable.newItemWorkbenchId)
+        CheckUtil.expectEqual(needUpdate, true)
+        CheckUtil.expectEqual(array[0].groupName, '自定义盘点')
+        CheckUtil.expectEqual(findPlaced(array, LATER_ITEM_NAME) == null, true)
+      }),
+      this.loginAdmin('登录运营平台删除其余用户工作台'),
+      this.delWorkbench('删除盘点工作台', '${checkWorkbenchId}'),
+      this.delWorkbench('删除重新新增的订单工作台', '${newOrderWorkbenchId}'),
+      new RestoreUserToken('切回门店用户看全部删除'),
+      this.getUser('引用全部删除后按系统工作台返回且不提醒', (array, needUpdate) => {
+        let variable = this.getVariable()
+        CheckUtil.expectEqual(variable.laterItemWorkbenchId > variable.newItemWorkbenchId, true, '系统最大 id 已大于用户保存值')
+        CheckUtil.expectEqual(needUpdate, false, '引用全部删除时视为没有用户配置')
+        CheckUtil.expectEqual(
+          array.some(group => group.groupName == '自定义盘点' || group.groupName == '自定义订货'),
+          false,
+          '不再返回用户自定义分组'
+        )
+        CheckUtil.expectNotNull(findPlaced(array, NEW_ITEM_NAME), '应回退到系统工作台')
+        CheckUtil.expectNotNull(findPlaced(array, LATER_ITEM_NAME), '应包含后来新增的系统工作台')
+        CheckUtil.expectEqual(findPlaced(array, STOCK_NAME) == null, true)
+        CheckUtil.expectEqual(findPlaced(array, CHECK_NAME) == null, true)
+        CheckUtil.expectEqual(findPlaced(array, ORDER_NAME) == null, true)
+        CheckUtil.expectEqual(findPlaced(array, SUPPLIER_NAME) == null, true)
+        CheckUtil.expectEqual(findPlaced(array, HIGHER_SUPPLIER_NAME) == null, true)
       }),
       this.clearTestWorkbench('测试结束清理_test_工作台'),
       this.clearTestRouter('测试结束清理_test_权限')
@@ -670,7 +796,11 @@ export default class extends TestCase {
     })
   }
 
-  private getUser(name: string, check: (array: any[]) => void, highlight = false) {
+  private getUser(
+    name: string,
+    check: (array: any[], needUpdate: boolean) => void,
+    highlight = false
+  ) {
     return new Action({
       name,
       highlight,
@@ -680,7 +810,107 @@ export default class extends TestCase {
       }
     }, {
       check(result) {
-        check(result.result.array ?? [])
+        check(result.result.array ?? [], result.result.needUpdate)
+      }
+    })
+  }
+
+  private dontRemind(name: string) {
+    return new Action({
+      name,
+      url: '/app/workbenchUser/dontRemind',
+      param: {
+        warehouseId: '${warehouse.warehouseId}'
+      }
+    })
+  }
+
+  private loginAdmin(name: string) {
+    return new HttpAction({
+      name,
+      url: '/free/loginAdmin',
+      param: {
+        userName: 'admin',
+        pswd: Md5Util.buildPswd('lldadmin124', 'admin')
+      }
+    }, {
+      buildVariable(result) {
+        return {
+          token: result.result.token
+        }
+      }
+    })
+  }
+
+  private delWorkbench(name: string, idExpr: string) {
+    return new HttpAction({
+      name,
+      url: '/admin/workbench/delWorkbench',
+      param: {
+        workbenchId: idExpr
+      }
+    })
+  }
+
+  /**
+   * 未删除、且 type 为 store 或 all 的系统工作台最大 id。
+   * 和门店查询用的 type in (warehouse.type, 'all') 一致。
+   */
+  private readStoreMaxId(name: string, key: string) {
+    return new HttpAction({
+      name,
+      url: '/free/query',
+      param: {
+        array: [{
+          table: 'workbench',
+          key: 'workbench',
+          query: {
+            isDel: 0
+          }
+        }]
+      }
+    }, {
+      buildVariable(result) {
+        let rows: any[] = result.result?.workbench ?? []
+        let max: number = null
+        for (let row of rows) {
+          if (row.type != TYPE_STORE && row.type != TYPE_ALL) {
+            continue
+          }
+          if (row.workbenchId == null) {
+            continue
+          }
+          let id = Number(row.workbenchId)
+          if (max == null || id > max) {
+            max = id
+          }
+        }
+        return {
+          [key]: max
+        }
+      }
+    })
+  }
+
+  private queryUserinfo(name: string, check: (rows: any[], variable: any) => void) {
+    let test = this
+    return new HttpAction({
+      name,
+      url: '/free/query',
+      param: {
+        array: [{
+          table: 'workbench_userinfo',
+          key: 'workbenchUserinfo',
+          query: {
+            usersId: '${usersId}',
+            warehouseId: '${warehouse.warehouseId}',
+            isDel: 0
+          }
+        }]
+      }
+    }, {
+      check(result) {
+        check(result.result?.workbenchUserinfo ?? [], test.getVariable())
       }
     })
   }
@@ -743,13 +973,16 @@ class SaveUserToken extends BaseTest {
 }
 
 class RestoreUserToken extends BaseTest {
-  constructor() {
+  private stepName: string
+
+  constructor(name?: string) {
     super()
+    this.stepName = name ?? '恢复用户token'
     this.remark = '把 token 切回门店用户'
   }
 
   getName(): string {
-    return '恢复用户token'
+    return this.stepName
   }
 
   protected async doTest(): Promise<any> {
