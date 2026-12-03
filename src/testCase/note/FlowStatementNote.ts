@@ -29,15 +29,12 @@ function findHis(result: any, pred: (row: any) => boolean): any {
   return (result.result.content ?? []).find(pred)
 }
 
-function checkNoteRow(row: any, action: string) {
+function checkNoteRow(row: any, title: string) {
   CheckUtil.expectNotNull(row)
-  CheckUtil.expectEqual(row.tableName, 'note')
-  CheckUtil.expectEqual(row.action, action)
-  CheckUtil.expectEqual(row.parentTable, 'note')
-  CheckUtil.expectEqual(row.parentId, row.tableId)
-  CheckUtil.expectNotNull(row.data?.detail)
-  CheckUtil.expectEqual(row.data?.oldData == null, true)
-  CheckUtil.expectEqual(row.data?.newData == null, true)
+  CheckUtil.expectEqual(row.title, title)
+  CheckUtil.expectEqual(row.hasItems, false)
+  CheckUtil.expectNotNull(row.updateHisId)
+  CheckUtil.expectNotNull(row.userOfAdd?.name)
 }
 
 /**
@@ -102,22 +99,16 @@ export default class extends TestCase {
 
       listNoteHis({
         name: '查询结算历史',
-        remark: 'statement 只记 note，detail=title，不写 noteItem',
+        remark: 'statmentNote 标题结算订单，没有明细',
         checkArray: [
           {
-            action: 'statement',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '结算'
-            }
+            title: '结算订单',
+            hasItems: false
           }
         ],
         check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'noteItem', action: 'statement' })
-          let row = findHis(result, item => item.tableName == 'note' && item.action == 'statement')
-          checkNoteRow(row, 'statement')
-          CheckUtil.expectEqual(row.data?.remark, '结算')
+          let row = findHis(result, item => item.title == '结算订单')
+          checkNoteRow(row, '结算订单')
         }
       }),
 
@@ -158,22 +149,16 @@ export default class extends TestCase {
 
       listNoteHis({
         name: '查询取消结算历史',
-        remark: 'cancelStatement 只记 note，不写 noteItem',
+        remark: 'cancelStatmentNote 标题取消结算，没有明细',
         checkArray: [
           {
-            action: 'cancelStatement',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '取消结算'
-            }
+            title: '取消结算',
+            hasItems: false
           }
         ],
         check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'noteItem', action: 'cancelStatement' })
-          let row = findHis(result, item => item.tableName == 'note' && item.action == 'cancelStatement')
-          checkNoteRow(row, 'cancelStatement')
-          CheckUtil.expectEqual(row.data?.remark, '取消结算')
+          let row = findHis(result, item => item.title == '取消结算')
+          checkNoteRow(row, '取消结算')
         }
       })
     ]

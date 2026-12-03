@@ -7,7 +7,7 @@ import AddWarehouse from "../action/warehouse/AddWarehouse";
 import AddMaterial from "../action/material/AddMaterial";
 import Action from "../action/Action";
 import BatchProcessNote from "../action/note/BatchProcessNote";
-import ListNoteGroup from "../action/note/ListNoteGroup";
+import ListNote from "../action/note/ListNote";
 import { WarehouseType } from "../inf/IOpt";
 import BuildMaterial from "../action/material/BuildMaterial";
 import ListMaterial from "../action/material/ListMaterial";
@@ -199,10 +199,8 @@ export default class extends TestCase {
         status: 'normal'
       }
     }));
-    ret.push(new ListNoteGroup({
-      groupType: 'NoteDay',
-      status: 'normal',
-
+    ret.push(new ListNote({
+      status: 'normal'
     }));
     ret.push(new BatchProcessNote({
       action: 'instock'

@@ -1,6 +1,6 @@
 import { ArrayUtil, BaseTest, DateUtil, TestCase } from "testflow";
 import Action from "../Action";
-import ListNoteGroup from "../note/ListNoteGroup";
+import ListNote from "../note/ListNote";
 import BatchProcessNote from "../note/BatchProcessNote";
 import BuildUpdateStock from "./BuildUpdateStock";
 
@@ -94,10 +94,8 @@ export default class extends TestCase {
         status: 'normal'
       }
     }));
-    ret.push(new ListNoteGroup({
-      groupType: 'NoteDay',
-      status: 'normal',
-
+    ret.push(new ListNote({
+      status: 'normal'
     })),
       ret.push(new BatchProcessNote({
         action: 'instock'

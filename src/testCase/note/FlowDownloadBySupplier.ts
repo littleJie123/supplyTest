@@ -1,7 +1,7 @@
 import { BaseTest, CheckUtil, MultiSheetDownloadAction, TestCase } from "testflow";
 import PreTest from "../PreTest";
 import Action from "../../action/Action";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 
 function findRow(rows: any[], col: string, val: any): any {
   let row = (rows ?? []).find(r => r[col] == val);
@@ -11,7 +11,7 @@ function findRow(rows: any[], col: string, val: any): any {
 
 export default class extends TestCase {
   constructor() {
-    super({ remark: '按供应商导订单：多供应商/多状态/退货单负金额/按状态排序' });
+    super({ remark: '按供应商导订单：多供应商/多状态/退货负金额/按入库时间排序' });
   }
 
   getName(): string {
@@ -87,15 +87,21 @@ class CheckDownloadBySupplierExcel extends MultiSheetDownloadAction {
     let supplier1Rows = sheets['供应商1'];
     CheckUtil.expectEqual(supplier1Rows != null, true, '缺少 sheet「供应商1」');
     CheckUtil.expectEqual(supplier1Rows.length, 4, `供应商1明细应为 4 行（3条 + 汇总），实际=${supplier1Rows.length}`);
+    // 按入库时间升序：6/5 鸡蛋未对账 → 6/15 结算已对账 → 6/15 退货未对账（同日按 noteId）
     CheckUtil.expectEqual(supplier1Rows[0]['状态名称'], '未对账', `供应商1第一行状态应为未对账，实际=${supplier1Rows[0]['状态名称']}`);
-    CheckUtil.expectEqual(supplier1Rows[1]['状态名称'], '未对账', `供应商1第二行状态应为未对账，实际=${supplier1Rows[1]['状态名称']}`);
-    CheckUtil.expectEqual(supplier1Rows[2]['状态名称'], '已对账', `供应商1第三行状态应为已对账，实际=${supplier1Rows[2]['状态名称']}`);
-    CheckUtil.expectEqual((supplier1Rows ?? []).some((row: any) => row['订单类型'] === '退货单' && row['状态名称'] === '未对账'), true, '供应商1退货单应显示为「退货单 / 未对账」');
+    CheckUtil.expectEqual(supplier1Rows[0]['入库时间'], '2026-06-05', `供应商1第一行入库时间应为2026-06-05，实际=${supplier1Rows[0]['入库时间']}`);
+    CheckUtil.expectEqual(supplier1Rows[1]['状态名称'], '已对账', `供应商1第二行状态应为已对账，实际=${supplier1Rows[1]['状态名称']}`);
+    CheckUtil.expectEqual(supplier1Rows[1]['入库时间'], '2026-06-15', `供应商1第二行入库时间应为2026-06-15，实际=${supplier1Rows[1]['入库时间']}`);
+    CheckUtil.expectEqual(supplier1Rows[2]['订单类型'], '退货单', `供应商1第三行应为退货单，实际=${supplier1Rows[2]['订单类型']}`);
+    CheckUtil.expectEqual(supplier1Rows[2]['状态名称'], '未对账', `供应商1第三行状态应为未对账，实际=${supplier1Rows[2]['状态名称']}`);
+    CheckUtil.expectEqual(supplier1Rows[2]['入库时间'], '2026-06-15', `供应商1第三行入库时间应为2026-06-15，实际=${supplier1Rows[2]['入库时间']}`);
 
     let supplier2Rows = sheets['供应商2'];
     CheckUtil.expectEqual(supplier2Rows != null, true, '缺少 sheet「供应商2」');
     CheckUtil.expectEqual(supplier2Rows[0]['状态名称'], '待入库', `供应商2第一行状态应为待入库，实际=${supplier2Rows[0]['状态名称']}`);
+    CheckUtil.expectEqual(supplier2Rows[0]['入库时间'] == null || supplier2Rows[0]['入库时间'] === '', true, `供应商2待入库单入库时间应为空，实际=${supplier2Rows[0]['入库时间']}`);
     CheckUtil.expectEqual(supplier2Rows[1]['状态名称'], '已对账', `供应商2第二行状态应为已对账，实际=${supplier2Rows[1]['状态名称']}`);
+    CheckUtil.expectEqual(supplier2Rows[1]['入库时间'], '2026-06-25', `供应商2第二行入库时间应为2026-06-25，实际=${supplier2Rows[1]['入库时间']}`);
     CheckUtil.expectEqual((supplier2Rows ?? []).some((row: any) => row['订单类型'] === '订货单' && row['状态名称'] === '待入库'), true, '供应商2新增 6/15 未入库单应显示为「订货单 / 待入库」');
 
     let materialSheet = sheets['供应商1的物料'];
@@ -197,7 +203,7 @@ class Supplier1InstockedOrder extends TestCase {
           status: 'normal'
         }
       }),
-      new ListNoteGroup({ groupType: 'NoteDay', status: 'normal' }).setRemark('查询待入库分组，供 processNote 使用'),
+      new ListNote({ status: 'normal' }).setRemark('查询待入库订单'),
       new Action({
         name: 'processNote',
         remark: '按订单明细全量入库',
@@ -224,11 +230,12 @@ class Supplier1InstockedOrder extends TestCase {
       }),
       new Action({
         name: 'updateNoteTime',
-        remark: '时间改为 2026-06-05',
+        remark: '创建/入库时间改为 2026-06-05，下载按 instockTime 搜',
         url: '/app/note/updateNoteTime',
         param: {
           noteId: '${supplier1InstockedId}',
           sysAddTime: '2026-06-05 00:00:00',
+          instockTime: '2026-06-05 00:00:00',
           warehouseId: '${warehouse.warehouseId}',
           warehouseGroupId: '${warehouse.warehouseGroupId}'
         }
@@ -280,7 +287,7 @@ class Supplier1StatementOrder extends TestCase {
           status: 'normal'
         }
       }),
-      new ListNoteGroup({ groupType: 'NoteDay', status: 'normal' }).setRemark('查询待入库分组，供 processNote 使用'),
+      new ListNote({ status: 'normal' }).setRemark('查询待入库订单'),
       new Action({
         name: 'processNote',
         remark: '入库羊肉',
@@ -307,11 +314,12 @@ class Supplier1StatementOrder extends TestCase {
       }),
       new Action({
         name: 'updateNoteTime',
-        remark: '时间改为 2026-06-15',
+        remark: '创建/入库时间改为 2026-06-15，下载按 instockTime 搜',
         url: '/app/note/updateNoteTime',
         param: {
           noteId: '${supplier1StatementId}',
           sysAddTime: '2026-06-15 00:00:00',
+          instockTime: '2026-06-15 00:00:00',
           warehouseId: '${warehouse.warehouseId}',
           warehouseGroupId: '${warehouse.warehouseGroupId}'
         }
@@ -414,11 +422,12 @@ class Supplier1BackOrder extends TestCase {
       }),
       new Action({
         name: 'updateNoteTime',
-        remark: '退货单时间改为 2026-06-15，确保它仍在 6/1-6/30 导出区间内',
+        remark: '退货单创建/入库时间改为 2026-06-15，确保落在导出区间',
         url: '/app/note/updateNoteTime',
         param: {
           noteId: '${supplier1BackId}',
           sysAddTime: '2026-06-15 00:00:00',
+          instockTime: '2026-06-15 00:00:00',
           warehouseId: '${warehouse.warehouseId}',
           warehouseGroupId: '${warehouse.warehouseGroupId}'
         }
@@ -556,7 +565,7 @@ class Supplier2StatementOrder extends TestCase {
           status: 'normal'
         }
       }),
-      new ListNoteGroup({ groupType: 'NoteDay', status: 'normal' }).setRemark('查询待入库分组，供 processNote 使用'),
+      new ListNote({ status: 'normal' }).setRemark('查询待入库订单'),
       new Action({
         name: 'processNote',
         remark: '牛肉入库',
@@ -583,11 +592,12 @@ class Supplier2StatementOrder extends TestCase {
       }),
       new Action({
         name: 'updateNoteTime',
-        remark: '时间改为 2026-06-25',
+        remark: '创建/入库时间改为 2026-06-25，下载按 instockTime 搜',
         url: '/app/note/updateNoteTime',
         param: {
           noteId: '${supplier2StatementId}',
           sysAddTime: '2026-06-25 00:00:00',
+          instockTime: '2026-06-25 00:00:00',
           warehouseId: '${warehouse.warehouseId}',
           warehouseGroupId: '${warehouse.warehouseGroupId}'
         }

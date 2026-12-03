@@ -10,8 +10,8 @@ const PRICE = 10;
 
 /**
  * 批量取消入库。
- * 门店1：手工入库留下，退过货的采购单和另一张合格采购单取消；已对账、类型被改、仓库组不一致、未入库的跳过。
- * 门店2：手工入库留下，采购单取消。同一请求里两个仓库各自按最小业务时间重算。
+ * 门店1：手工入库、退过货的采购单、另一张合格采购单、已填 billId 的采购单都取消；类型被改、仓库组不一致、未入库的跳过。
+ * 门店2：手工入库和采购单都取消。同一请求里两个仓库各自按最小业务时间重算。
  * 关联单、yieldRate、cnt、price、buyUnitFee、backCnt 保持取消前的值。
  * 再造 3 张已入库单做跨页全选：_schParam 带 pageSize=1，反选 1 张，其余可取消的取消。
  */
@@ -138,7 +138,7 @@ export default class BatchCancelInstockCase extends TestCase {
 
       new Action({
         name: '批量取消入库',
-        remark: '同一批：A/F/B应取消；手工单、退货单、已对账、改类型、改仓库组、未入库应跳过',
+        remark: '同一批：A/F/B、两张手工单、已填 billId 的 C 应取消；退货单、改类型、改仓库组、未入库应跳过',
         url: '/app/note/batchCancelInstock',
         method: 'POST',
         param: {
@@ -194,6 +194,9 @@ export default class BatchCancelInstockCase extends TestCase {
             itemQuery('itemA', '${ciNoteA}'),
             itemQuery('itemF', '${ciNoteF}'),
             itemQuery('itemB', '${ciNoteB}'),
+            itemQuery('itemHand', '${ciHand}'),
+            itemQuery('itemHand2', '${ciHand2}'),
+            itemQuery('itemC', '${ciNoteC}'),
             itemQuery('itemLink', '${ciLink}'),
             itemQuery('itemBack', '${ciBack}'),
             {
@@ -233,11 +236,14 @@ export default class BatchCancelInstockCase extends TestCase {
           assertCancelled(noteA, '采购A')
           assertCancelled(noteF, '采购F')
           assertCancelled(noteB, '门店2采购B')
+          assertCancelled(first(data.noteHand), '手工入库')
+          assertCancelled(first(data.noteHand2), '门店2手工入库')
+          assertCancelled(first(data.noteC), '已填billId')
+          CheckUtil.expectEqual(Number(first(data.noteHand).isHand), 1, '手工入库取消后仍是手工单')
+          CheckUtil.expectEqual(Number(first(data.noteHand2).isHand), 1, '门店2手工入库取消后仍是手工单')
+          CheckUtil.expectEqual(Number(first(data.noteC).billId), 1, '取消后 billId 仍是 1')
 
-          assertKeptInstock(first(data.noteHand), '手工入库', { isHand: 1 })
-          assertKeptInstock(first(data.noteHand2), '门店2手工入库', { isHand: 1 })
           assertKeptInstock(first(data.noteBack), '退货单', { type: 'back' })
-          assertKeptInstock(first(data.noteC), '已对账', { billId: 1 })
           assertKeptInstock(first(data.noteD), '改类型', { type: 'send' })
           let noteE = first(data.noteE)
           assertKeptInstock(noteE, '其他仓库组')
@@ -258,6 +264,9 @@ export default class BatchCancelInstockCase extends TestCase {
           assertItemCleared(itemA, '采购A')
           assertItemCleared(itemF, '采购F')
           assertItemCleared(first(data.itemB), '门店2采购B')
+          assertItemCleared(first(data.itemHand), '手工入库')
+          assertItemCleared(first(data.itemHand2), '门店2手工入库')
+          assertItemCleared(first(data.itemC), '已填billId')
           CheckUtil.expectEqual(Number(itemA.yieldRate), 2, 'A的yieldRate应保持2')
           CheckUtil.expectEqual(Number(itemA.backCnt), 1, '已退货采购单的backCnt应保持1')
           CheckUtil.expectEqual(Number(itemA.cnt), Number(beforeA.cnt), 'A的cnt应不变')
@@ -279,22 +288,31 @@ export default class BatchCancelInstockCase extends TestCase {
           assertRecord(records, itemA.noteItemId, 'Instock', 1, '采购A入库流水应删除')
           assertRecord(records, itemF.noteItemId, 'Instock', 1, '采购F入库流水应删除')
           assertRecord(records, first(data.itemB).noteItemId, 'Instock', 1, '门店2采购B入库流水应删除')
+          assertRecord(records, first(data.itemC).noteItemId, 'Instock', 1, '已填billId的入库流水应删除')
           assertRecord(records, first(data.itemBack).noteItemId, 'Back', 0, '退货流水应保留')
           let handRecords = records.filter(row =>
             String(row.warehouseId) === String(variable.warehouse.warehouseId)
             && row.type === 'handInstock'
-            && Number(row.isDel) === 0
           )
-          CheckUtil.expectEqual(handRecords.length > 0, true, '门店1手工入库流水应保留')
+          CheckUtil.expectEqual(handRecords.length > 0, true, '门店1应有手工入库流水')
+          CheckUtil.expectEqual(
+            handRecords.every(row => Number(row.isDel) === 1),
+            true,
+            `门店1手工入库流水应删除，实际=${JSON.stringify(handRecords.map(row => row.isDel))}`
+          )
           let hand2Records = records.filter(row =>
             String(row.warehouseId) === String(variable.ciWh2.warehouseId)
             && row.type === 'handInstock'
-            && Number(row.isDel) === 0
           )
-          CheckUtil.expectEqual(hand2Records.length > 0, true, '门店2手工入库流水应保留')
+          CheckUtil.expectEqual(hand2Records.length > 0, true, '门店2应有手工入库流水')
+          CheckUtil.expectEqual(
+            hand2Records.every(row => Number(row.isDel) === 1),
+            true,
+            `门店2手工入库流水应删除，实际=${JSON.stringify(hand2Records.map(row => row.isDel))}`
+          )
 
-          assertStock(first(data.stock1), 5, 50, '门店1')
-          assertStock(first(data.stock2), 1, 10, '门店2')
+          assertStock(first(data.stock1), 2, 20, '门店1')
+          assertStock(first(data.stock2), 0, 0, '门店2')
         }
       }),
 
@@ -316,7 +334,7 @@ export default class BatchCancelInstockCase extends TestCase {
 
       new Action({
         name: '校验跨页全选取消入库',
-        remark: '反选的跨页3仍入库；跨页1、跨页2取消。手工单、退货单、已对账、改类型仍跳过',
+        remark: '反选的跨页3仍入库；跨页1、跨页2取消。手工单和已填 billId 的单保持已取消，退货单、改类型仍跳过',
         url: '/free/query',
         method: 'POST',
         param: {
@@ -363,12 +381,14 @@ export default class BatchCancelInstockCase extends TestCase {
           CheckUtil.expectEqual(Number(itemSch3.instockCnt), 1, '反选明细instockCnt应仍是1')
           CheckUtil.expectEqual(isEmpty(itemSch3.instockTime), false, '反选明细instockTime应仍在')
           CheckUtil.expectEqual(isEmpty(itemSch3.instockUser), false, '反选明细instockUser应仍在')
-          assertKeptInstock(first(data.noteHand), '手工入库', { isHand: 1 })
+          assertCancelled(first(data.noteHand), '手工入库')
+          CheckUtil.expectEqual(Number(first(data.noteHand).isHand), 1, '手工入库取消后仍是手工单')
+          assertCancelled(first(data.noteC), '已填billId')
+          CheckUtil.expectEqual(Number(first(data.noteC).billId), 1, '取消后 billId 仍是 1')
           assertKeptInstock(first(data.noteBack), '退货单', { type: 'back' })
-          assertKeptInstock(first(data.noteC), '已对账', { billId: 1 })
           assertKeptInstock(first(data.noteD), '改类型', { type: 'send' })
-          assertStock(first(data.stock1), 6, 60, '门店1')
-          assertStock(first(data.stock2), 1, 10, '门店2')
+          assertStock(first(data.stock1), 3, 30, '门店1')
+          assertStock(first(data.stock2), 0, 0, '门店2')
         }
       })
     ]

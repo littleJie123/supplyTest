@@ -5,7 +5,7 @@ import Recal from "../../action/Recal";
 import CheckStock from "../../action/CheckStock";
 import CheckArray from "../../action/CheckArray";
 import ListMaterial from "../../action/material/ListMaterial";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import QueryAction from "../../action/QueryAction";
 
 /**
@@ -284,8 +284,7 @@ class OrderInstockJuly2 extends TestCase {
           status: 'normal'
         }
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
       }),
       new Action({

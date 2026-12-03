@@ -4,7 +4,7 @@ import Action from "../../action/Action";
 import AddWarehouse from "../../action/warehouse/AddWarehouse";
 import LoginAdmin from "../../action/adminUser/LoginAdmin";
 import SubmitCopyDatas from "../../action/copyDatas/SubmitCopyDatas";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 
 const COPY_TABLES = [
   'category',
@@ -19,6 +19,7 @@ const COPY_TABLES = [
   'product',
   'bom',
   'salesRecord',
+  'salesRecordBom',
   'note',
   'noteItem',
   'inventory',
@@ -282,10 +283,9 @@ class CreateAndInstockNote extends TestCase {
           status: 'normal'
         }
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
-      }).setRemark('待入库分组'),
+      }).setRemark('查询待入库订单'),
       new Action({
         name: '入库processNote',
         remark: '按订单明细全量入库',

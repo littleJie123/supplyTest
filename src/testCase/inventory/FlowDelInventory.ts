@@ -3,7 +3,7 @@ import PreTest from "../PreTest";
 import Action from "../../action/Action";
 import Recal from "../../action/Recal";
 import ListMaterial from "../../action/material/ListMaterial";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 
 /**
  * 删除上月末盘点（见同目录 FlowDelInventory.md）。
@@ -204,10 +204,9 @@ class OrderInstockJune2 extends TestCase {
           status: 'normal'
         }
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
-      }).setRemark('待入库分组'),
+      }).setRemark('查询待入库订单'),
       new Action({
         name: '入库processNote',
         remark: '全量入库',

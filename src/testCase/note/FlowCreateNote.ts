@@ -4,9 +4,8 @@ import AddPurcharse from "../../action/note/AddPurcharse";
 import ListMaterial from "../../action/material/ListMaterial";
 import CreateNote3M from "../../action/note/CreateNote3M";
 import ListNoteItem from "../../action/noteItem/ListNoteItem";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import UpdatePurchase from "../../action/note/UpdatePurchase";
-import ListNoteFromGroup from "../../action/note/ListNoteFromGroup";
 
 
 export default class extends TestCase {
@@ -51,23 +50,12 @@ export default class extends TestCase {
         len:1
       }),
       
-      new ListNoteGroup({
-        groupType:'SupplierList4Note',
-        len:2
-      }),
-      new ListNoteGroup({
-        groupType:'Material4NoteList',
-        len:3
-      }),
-      new ListNoteGroup({
-        groupType:'NoteDay',
-        len:1,
-        noteCnt:2
-      }),
-      new ListNoteFromGroup({
-        notes:[
-          {cost:670},
-          {cost:500}
+      new ListNote({
+        status: 'normal',
+        len: 2,
+        notes: [
+          { cost: 670 },
+          { cost: 500 }
         ]
       })
     ]

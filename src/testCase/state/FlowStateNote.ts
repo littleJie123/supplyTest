@@ -1,7 +1,7 @@
 import { BaseTest, CheckUtil, DateUtil, MultiSheetDownloadAction, TestCase } from "testflow";
 import PreTest from "../PreTest";
 import Action from "../../action/Action";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 
 const EMPTY_COLS = ['已付', '未付', '印花税税额', '印花税缴纳月份'];
 
@@ -296,10 +296,9 @@ class InstockByOrder extends TestCase {
           status: 'normal'
         }
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
-      }).setRemark('查询待入库分组，供 processNote 使用'),
+      }).setRemark('查询待入库订单'),
       new Action({
         name: '入库processNote',
         remark: '按订单明细全量入库',

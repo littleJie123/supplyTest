@@ -3,7 +3,6 @@ import PreTest from "../PreTest";
 import Action from "../../action/Action";
 import BuildInventory from "../../action/case/BuildInventory";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
 import BuildUpdateStock from "../../action/case/BuildUpdateStock";
 import PreNote from "../PreNote";
 

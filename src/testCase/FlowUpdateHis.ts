@@ -3,7 +3,7 @@ import PreTest from "./PreTest";
 import Action from "../action/Action";
 import QueryAction from "../action/QueryAction";
 import PreCreateNoteAndLink from "./PreCreateNoteAndLink";
-import ListNoteGroup from "../action/note/ListNoteGroup";
+import ListNote from "../action/note/ListNote";
 import BatchProcessNote from "../action/note/BatchProcessNote";
 import UpdateCntAndPrice from "../action/note/UpdateCntAndPrice";
 import ChangeWarehouse from "../action/user/ChangeWarehouse";
@@ -15,8 +15,11 @@ function listHis(opt: {
   remark: string
   tableId: string
   tableName: string
-  checkArray: any[]
-  check?(result)
+  title: string
+  hasItems: boolean
+  hisId: string
+  warehouseType?: WarehouseType
+  check?(rows: any[], row: any)
 }) {
   return new QueryAction({
     name: opt.name,
@@ -24,106 +27,94 @@ function listHis(opt: {
     query: {
       tableId: opt.tableId,
       tableName: opt.tableName
-    },
-    checkers: {
-      checkArray: opt.checkArray
-    }
-  }, {
-    check: opt.check
-  }).setRemark(opt.remark)
-}
-
-function listNoteHis(opt: {
-  name: string
-  remark: string
-  noteId?: string
-  checkArray: any[]
-  check?(result)
-  warehouseType?: WarehouseType
-}) {
-  return new QueryAction({
-    name: opt.name,
-    url: '/app/updateHis/listNoteUpdateHis',
-    query: {
-      noteId: opt.noteId ?? '${noteId}'
-    },
-    checkers: {
-      checkArray: opt.checkArray
     }
   }, {
     warehouseType: opt.warehouseType,
-    check: opt.check
-  }).setRemark(opt.remark)
+    buildVariable(result) {
+      let row = findTitle(result, opt.title);
+      if (row == null) {
+        throw new Error('没有找到操作记录：' + opt.title);
+      }
+      return {
+        [opt.hisId]: row.updateHisId
+      };
+    },
+    check(result) {
+      let rows: any[] = result.result.content ?? [];
+      let row = findTitle(result, opt.title);
+      expectListRow(row, opt.title, opt.hasItems);
+      if (opt.check != null) {
+        opt.check(rows, row);
+      }
+    }
+  }).setRemark(opt.remark);
 }
 
-function checkSmSnap(data: any, price: number, buyUnitFee: number) {
-  CheckUtil.expectNotNull(data?.materialId)
-  CheckUtil.expectNotNull(data?.supplierId)
-  CheckUtil.expectEqual(data?.price, price)
-  CheckUtil.expectEqual(data?.buyUnitFee, buyUnitFee)
-}
-
-function findHis(result: any, pred: (row: any) => boolean): any {
-  return (result.result.content ?? []).find(pred)
-}
-
-function checkNoteRow(row: any, action: string) {
-  CheckUtil.expectNotNull(row)
-  CheckUtil.expectEqual(row.tableName, 'note')
-  CheckUtil.expectEqual(row.action, action)
-  CheckUtil.expectEqual(row.parentTable, 'note')
-  CheckUtil.expectEqual(row.parentId, row.tableId)
-  CheckUtil.expectNotNull(row.data?.detail)
-  CheckUtil.expectEqual(row.data?.oldData == null, true)
-  CheckUtil.expectEqual(row.data?.newData == null, true)
-}
-
-function checkNoteItemUpdateHis(row: any, opt: {
-  action: string
-  oldPrice: number
-  newPrice: number
-  oldInstockCnt: number
-  newInstockCnt: number
+function hisItems(opt: {
+  name: string
+  remark: string
+  hisId: string
+  warehouseType?: WarehouseType
+  check(items: any[])
 }) {
-  CheckUtil.expectNotNull(row)
-  CheckUtil.expectEqual(row.tableName, 'noteItem')
-  CheckUtil.expectEqual(row.action, opt.action)
-  CheckUtil.expectEqual(row.parentTable, 'note')
-  CheckUtil.expectNotNull(row.parentId)
-  let oldData = row.data?.oldData
-  let newData = row.data?.newData
-  CheckUtil.expectNotNull(oldData?.materialId)
-  CheckUtil.expectNotNull(newData?.materialId)
-  CheckUtil.expectEqual(oldData?.instockCnt, opt.oldInstockCnt)
-  CheckUtil.expectEqual(newData?.instockCnt, opt.newInstockCnt)
-  CheckUtil.expectEqual(oldData?.price, opt.oldPrice)
-  CheckUtil.expectEqual(newData?.price, opt.newPrice)
-  CheckUtil.expectNotNull(oldData?.buyUnitFee)
-  CheckUtil.expectNotNull(oldData?.stockBuyUnitFee)
-  CheckUtil.expectNotNull(newData?.buyUnitFee)
-  CheckUtil.expectNotNull(newData?.stockBuyUnitFee)
-  let detail = String(row.data?.detail ?? '')
-  CheckUtil.expectEqual(detail.indexOf('原来') >= 0, true)
-  CheckUtil.expectEqual(detail.indexOf('新') >= 0, true)
-  let priceChanged = opt.oldPrice !== opt.newPrice
-  let cntChanged = opt.oldInstockCnt !== opt.newInstockCnt
-  CheckUtil.expectEqual(detail.indexOf('价格') >= 0, priceChanged)
-  CheckUtil.expectEqual(detail.indexOf('数量') >= 0, cntChanged)
+  return new QueryAction({
+    name: opt.name,
+    url: '/app/updateHis/getUpdateHisItems',
+    query: {
+      updateHisId: '${' + opt.hisId + '}'
+    }
+  }, {
+    warehouseType: opt.warehouseType,
+    check(result) {
+      opt.check(result.result?.items ?? []);
+    }
+  }).setRemark(opt.remark);
+}
+
+function findTitle(result: any, title: string): any {
+  return (result.result.content ?? []).find(row => row.title == title);
+}
+
+function expectListRow(row: any, title: string, hasItems: boolean) {
+  CheckUtil.expectNotNull(row);
+  CheckUtil.expectEqual(row.title, title);
+  CheckUtil.expectEqual(row.hasItems, hasItems);
+  CheckUtil.expectNotNull(row.updateHisId);
+  CheckUtil.expectNotNull(row.userOfAdd?.name);
+  CheckUtil.expectEqual(/^\d{4}-\d{2}-\d{2}$/.test(String(row.sysAddTime)), true);
+}
+
+function countTitle(rows: any[], title: string): number {
+  return rows.filter(row => row.title == title).length;
+}
+
+/** 展示价按同一系数换算，新旧价格比应等于原价比 */
+function expectPriceArrow(msg: string, oldPrice: number, newPrice: number) {
+  let found = String(msg ?? '').match(/^([\d.]+)元\/(.+)->([\d.]+)元\/(.+)$/);
+  CheckUtil.expectNotNull(found, msg);
+  CheckUtil.expectEqual(found[2], found[4]);
+  let left = Number(found[1]) / oldPrice;
+  let right = Number(found[3]) / newPrice;
+  CheckUtil.expectEqual(Math.round(left * 1000), Math.round(right * 1000));
+}
+
+function itemOf(items: any[], name: string): any {
+  return (items ?? []).find(row => row.name == name);
 }
 
 /**
  * 修改历史（见同目录 FlowUpdateHis.md）。
- * 覆盖供应商/仓库改名、供应关系增删改、订单发单/入库/改价/结算，以及关联后接单/发货。
+ * 列表只断言 title / hasItems；有明细再调 getUpdateHisItems。
  */
 export default class extends TestCase {
   constructor() {
     super({
       remark: '供应商/仓库/供应关系/订单状态与改价的修改历史'
-    })
+    });
   }
 
   getName(): string {
-    return '修改记录'
+    return '修改记录';
   }
 
   protected buildActions(): BaseTest[] {
@@ -139,38 +130,48 @@ export default class extends TestCase {
         supplierName: '供应商A'
       }).setRemark('首单分享接单，建立餐厅与供应商关联'),
 
-      new QueryAction({
-        name: '查询关联历史',
-        url: '/app/updateHis/listUpdateHis',
-        query: {
-          ids: [
-            ['${supplierMap.供应商1}', 'supplier'],
-            ['${supplierMap.供应商1}', 'Supplier_Link'],
-            ['${supplierWarehouse.warehouseId}', 'warehouse'],
-            ['${supplierWarehouse.warehouseId}', 'Supplier_Link']
-          ]
-        },
-        checkers: {
-          checkArray: [
-            {
-              tableName: 'Supplier_Link'
-            }
-          ]
+      new ChangeWarehouse().setRemark('切回餐厅，查关联历史'),
+      listHis({
+        name: '查询供应商关联历史',
+        remark: '关联记在供应商上，标题是关联供应商',
+        tableId: '${supplierMap.供应商1}',
+        tableName: 'supplier',
+        title: '关联供应商',
+        hasItems: true,
+        hisId: 'linkSupplierHisId'
+      }),
+      hisItems({
+        name: '查询供应商关联明细',
+        remark: '明细名称是对方，msg 为关联',
+        hisId: 'linkSupplierHisId',
+        check(items) {
+          CheckUtil.expectEqual(items.length, 1);
+          CheckUtil.expectEqual(items[0].msg.join(','), '关联');
+          CheckUtil.expectEqual(String(items[0].name).indexOf('新供应商') >= 0, true);
         }
-      }).setRemark('校验 Supplier_Link 关联历史存在'),
+      }),
+      listHis({
+        name: '查询订单关联历史',
+        remark: '关联上的订单一条，标题是关联订单，没有明细',
+        tableName: 'note',
+        tableId: '${noteMap.供应商A}',
+        title: '关联订单',
+        hasItems: false,
+        hisId: 'linkNoteHisId'
+      }),
 
       new NoteAcceptSendHis()
-    ]
+    ];
   }
 }
 
 class SupplierHis extends TestCase {
   constructor() {
-    super({ remark: '修改供应商名称，校验统一 json 的 newData 与 warehouseGroupId' })
+    super({ remark: '修改供应商名称，校验标题和名称明细' });
   }
 
   getName(): string {
-    return '供应商修改历史'
+    return '供应商修改历史';
   }
 
   protected buildActions(): BaseTest[] {
@@ -184,45 +185,41 @@ class SupplierHis extends TestCase {
           name: '供应商A'
         }
       }),
-      new QueryAction({
+      listHis({
         name: '查询供应商修改记录',
-        url: '/app/updateHis/listUpdateHis',
-        query: {
-          tableId: '${supplierMap.供应商1}',
-          tableName: 'supplier'
-        },
-        checkers: {
-          checkArray: [
-            {
-              action: 'update',
-              tableName: 'supplier',
-              data: {
-                remark: '名称修改',
-                newData: {
-                  name: '供应商A'
-                }
-              }
-            }
-          ]
+        remark: '标题修改供应商，另外还有新增供应商',
+        tableId: '${supplierMap.供应商1}',
+        tableName: 'supplier',
+        title: '修改供应商',
+        hasItems: true,
+        hisId: 'supplierHisId',
+        check(rows) {
+          CheckUtil.expectEqual(countTitle(rows, '新增供应商') >= 1, true);
+          let added = rows.find(row => row.title == '新增供应商');
+          CheckUtil.expectEqual(added.hasItems, false);
         }
-      }, {
-        check(result) {
-          let rows: any[] = result.result.content
-          let row = rows.find(item => item.action == 'update')
-          CheckUtil.expectNotNull(row?.warehouseGroupId)
+      }),
+      hisItems({
+        name: '查询供应商修改明细',
+        remark: '只记名称：供应商1->供应商A',
+        hisId: 'supplierHisId',
+        check(items) {
+          let row = itemOf(items, '名称');
+          CheckUtil.expectNotNull(row);
+          CheckUtil.expectEqual(row.msg.join(','), '供应商1->供应商A');
         }
-      }).setRemark('校验供应商历史：action=update，newData.name=供应商A，有 warehouseGroupId')
-    ]
+      })
+    ];
   }
 }
 
 class WarehouseHis extends TestCase {
   constructor() {
-    super({ remark: '连续改两次仓库名称，校验两次 newData' })
+    super({ remark: '连续改两次餐厅名称' });
   }
 
   getName(): string {
-    return '仓库修改历史'
+    return '仓库修改历史';
   }
 
   protected buildActions(): BaseTest[] {
@@ -253,39 +250,38 @@ class WarehouseHis extends TestCase {
       }),
       listHis({
         name: '查询仓库修改记录',
-        remark: '校验两次改名都写入 newData.name',
+        remark: '最新一条是新餐厅2->新餐厅3，创建时还有新增餐厅',
         tableId: '${warehouse.warehouseId}',
         tableName: 'warehouse',
-        checkArray: [
-          {
-            action: 'update',
-            data: {
-              newData: {
-                name: '新餐厅2'
-              }
-            }
-          },
-          {
-            action: 'update',
-            data: {
-              newData: {
-                name: '新餐厅3'
-              }
-            }
-          }
-        ]
+        title: '修改餐厅',
+        hasItems: true,
+        hisId: 'warehouseHisId',
+        check(rows) {
+          CheckUtil.expectEqual(countTitle(rows, '修改餐厅'), 2);
+          CheckUtil.expectEqual(countTitle(rows, '新增餐厅') >= 1, true);
+        }
+      }),
+      hisItems({
+        name: '查询仓库修改明细',
+        remark: '名称 新餐厅2->新餐厅3',
+        hisId: 'warehouseHisId',
+        check(items) {
+          let row = itemOf(items, '名称');
+          CheckUtil.expectNotNull(row);
+          CheckUtil.expectEqual(row.msg.join(','), '新餐厅2->新餐厅3');
+        }
       })
-    ]
+    ];
   }
 }
 
 class SupplierMaterialHis extends TestCase {
   constructor() {
-    super({ remark: '猪肉新增供应商2报价，改价后再删除，逐步校验 add/update/del 历史' })
+    super({ remark: '猪肉新增供应商2报价，改价后再删除。记录挂在物料上' });
   }
 
   getName(): string {
-    return '供应关系修改历史'
+    return '供应关系修改历史';
   }
 
   protected buildActions(): BaseTest[] {
@@ -303,6 +299,28 @@ class SupplierMaterialHis extends TestCase {
           warehouseId: '${warehouse.warehouseId}'
         }
       }),
+      listHis({
+        name: '查询供应关系新增历史',
+        remark: '记在物料上，标题修改物料',
+        tableId: '${materialMap.猪肉.materialId}',
+        tableName: 'material',
+        title: '修改物料',
+        hasItems: true,
+        hisId: 'smAddHisId',
+        check(rows) {
+          CheckUtil.expectEqual(countTitle(rows, '保存物料') >= 1, true);
+        }
+      }),
+      hisItems({
+        name: '查询供应关系新增明细',
+        remark: '供应商2 只有新价格',
+        hisId: 'smAddHisId',
+        check(items) {
+          let row = itemOf(items, '供应商2');
+          CheckUtil.expectNotNull(row);
+          CheckUtil.expectEqual(/^15元\/.+$/.test(row.msg.join(',')), true);
+        }
+      }),
       new Action({
         name: '查询供应关系',
         remark: '取出刚新增的 supplierMaterialId',
@@ -314,43 +332,17 @@ class SupplierMaterialHis extends TestCase {
         }
       }, {
         buildVariable(result) {
-          let list: any = result.result
+          let list: any = result.result;
           if (list != null && list.content != null) {
-            list = list.content
+            list = list.content;
           }
-          let row = (list ?? [])[0]
+          let row = (list ?? [])[0];
           if (row == null || row.supplierMaterialId == null) {
-            throw new Error('未找到新增的供应关系')
+            throw new Error('未找到新增的供应关系');
           }
           return {
             smId: row.supplierMaterialId
-          }
-        }
-      }),
-      listHis({
-        name: '查询供应关系新增历史',
-        remark: '校验 action=add，newData 含 materialId/supplierId/price/buyUnitFee',
-        tableId: '${smId}',
-        tableName: 'supplierMaterial',
-        checkArray: [
-          {
-            action: 'add',
-            tableName: 'supplierMaterial',
-            parentTable: 'material',
-            data: {
-              remark: '新增:猪肉',
-              newData: {
-                price: 15,
-                buyUnitFee: 1
-              }
-            }
-          }
-        ],
-        check(result) {
-          let row = findHis(result, item => item.action == 'add')
-          checkSmSnap(row?.data?.newData, 15, 1)
-          CheckUtil.expectEqual(row.parentId, row.data.newData.materialId)
-          CheckUtil.expectEqual(row.data?.oldData == null, true)
+          };
         }
       }),
       new Action({
@@ -370,27 +362,21 @@ class SupplierMaterialHis extends TestCase {
       }),
       listHis({
         name: '查询供应关系改价历史',
-        remark: '校验 action=update，只记变化字段到 newData，price 与 buyUnitFee 成对',
-        tableId: '${smId}',
-        tableName: 'supplierMaterial',
-        checkArray: [
-          {
-            action: 'update',
-            parentTable: 'material',
-            data: {
-              remark: '修改:猪肉',
-              newData: {
-                price: 25,
-                buyUnitFee: 1
-              }
-            }
-          }
-        ],
-        check(result) {
-          let row = findHis(result, item => item.action == 'update')
-          checkSmSnap(row?.data?.newData, 25, 1)
-          CheckUtil.expectEqual(row.parentId, row.data.newData.materialId)
-          CheckUtil.expectEqual(row.data?.oldData == null, true)
+        remark: '仍是修改物料，最新一条是改价',
+        tableId: '${materialMap.猪肉.materialId}',
+        tableName: 'material',
+        title: '修改物料',
+        hasItems: true,
+        hisId: 'smPriceHisId'
+      }),
+      hisItems({
+        name: '查询供应关系改价明细',
+        remark: '15元->25元，单位相同',
+        hisId: 'smPriceHisId',
+        check(items) {
+          let row = itemOf(items, '供应商2');
+          CheckUtil.expectNotNull(row);
+          expectPriceArrow(row.msg[0], 15, 25);
         }
       }),
       new Action({
@@ -403,39 +389,34 @@ class SupplierMaterialHis extends TestCase {
       }),
       listHis({
         name: '查询供应关系删除历史',
-        remark: '校验 action=del，只记 oldData（含 materialId/supplierId/price/buyUnitFee）',
-        tableId: '${smId}',
-        tableName: 'supplierMaterial',
-        checkArray: [
-          {
-            action: 'del',
-            parentTable: 'material',
-            data: {
-              remark: '删除:猪肉',
-              oldData: {
-                price: 25,
-                buyUnitFee: 1
-              }
-            }
-          }
-        ],
-        check(result) {
-          let row = findHis(result, item => item.action == 'del')
-          checkSmSnap(row?.data?.oldData, 25, 1)
-          CheckUtil.expectEqual(row.parentId, row.data.oldData.materialId)
+        remark: '删除也记在物料上',
+        tableId: '${materialMap.猪肉.materialId}',
+        tableName: 'material',
+        title: '修改物料',
+        hasItems: true,
+        hisId: 'smDelHisId'
+      }),
+      hisItems({
+        name: '查询供应关系删除明细',
+        remark: 'msg 为删除',
+        hisId: 'smDelHisId',
+        check(items) {
+          let row = itemOf(items, '供应商2');
+          CheckUtil.expectNotNull(row);
+          CheckUtil.expectEqual(row.msg.join(','), '删除');
         }
       })
-    ]
+    ];
   }
 }
 
 class NoteStatusHis extends TestCase {
   constructor() {
-    super({ remark: '下单发单→入库→改价→改价改入库量→结算，用 listNoteUpdateHis 校验 note/noteItem 历史' })
+    super({ remark: '草稿不记；发单、入库、改价、改价改量、对账、取消对账、取消入库' });
   }
 
   getName(): string {
-    return '订单状态修改历史'
+    return '订单状态修改历史';
   }
 
   protected buildActions(): BaseTest[] {
@@ -462,64 +443,65 @@ class NoteStatusHis extends TestCase {
         }
       }, {
         buildVariable(result) {
-          let content: any[] = result.result
+          let content: any[] = result.result;
           return {
             noteIds: ArrayUtil.toArray(content, 'noteId'),
             noteId: content[0].noteId,
             note: content[0]
-          }
+          };
         }
       }),
+      new QueryAction({
+        name: '查询草稿历史',
+        url: '/app/updateHis/listUpdateHis',
+        query: {
+          tableName: 'note',
+          tableId: '${noteId}'
+        },
+        checkers: {
+          len: 0
+        }
+      }).setRemark('createNote 只存草稿，不写操作记录'),
       new Action({
         name: '发送订单',
-        remark: 'sendNote，整单历史 action=normal，detail=title',
+        remark: 'sendNote，标题创建订单',
         url: '/app/note/sendNote',
         param: {
           noteIds: '${noteIds}',
           status: 'normal'
         }
       }),
-      listNoteHis({
+      listHis({
         name: '查询发单历史',
-        remark: 'listNoteUpdateHis：note 的 detail 为订单号，无 oldData/newData',
-        checkArray: [
-          {
-            action: 'normal',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '发单'
-            }
-          }
-        ],
-        check(result) {
-          checkNoteRow(findHis(result, item => item.tableName == 'note' && item.action == 'normal'), 'normal')
+        remark: '标题创建订单，没有明细',
+        tableName: 'note',
+        tableId: '${noteId}',
+        title: '创建订单',
+        hasItems: false,
+        hisId: 'sendHisId'
+      }),
+      hisItems({
+        name: '查询发单明细',
+        remark: '没有明细时 items 为空',
+        hisId: 'sendHisId',
+        check(items) {
+          CheckUtil.expectEqual(items.length, 0);
         }
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
-      }).setRemark('取待入库分组，供批量入库'),
+      }).setRemark('查询待入库订单，供批量入库'),
       new BatchProcessNote({
         action: 'instock'
-      }).setRemark('批量入库，只记整单 note，不记 noteItem'),
-      listNoteHis({
+      }).setRemark('批量入库，标题入库'),
+      listHis({
         name: '查询入库历史',
-        remark: 'send/instock/statement 只记 note，detail=title',
-        checkArray: [
-          {
-            action: 'instocked',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '入库'
-            }
-          }
-        ],
-        check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'noteItem', action: 'instocked' })
-          checkNoteRow(findHis(result, item => item.tableName == 'note' && item.action == 'instocked'), 'instocked')
-        }
+        remark: '标题入库，没有明细',
+        tableName: 'note',
+        tableId: '${noteId}',
+        title: '入库',
+        hasItems: false,
+        hisId: 'instockHisId'
       }),
       new QueryAction({
         name: '记下入库明细',
@@ -529,136 +511,156 @@ class NoteStatusHis extends TestCase {
         }
       }, {
         buildVariable(result) {
-          let content: any[] = result.result.content
-          let pork = content.find(row => row.name == '猪肉')
+          let content: any[] = result.result.content;
+          let pork = content.find(row => row.name == '猪肉');
           return {
             noteItems: content,
             porkNoteItemId: pork.noteItemId
-          }
+          };
         }
-      }).setRemark('记下猪肉 noteItemId，供改价'),
+      }).setRemark('记下猪肉明细，供改价'),
       new UpdateCntAndPrice({
         name: '修改入库价格',
         changes: [
           { name: '猪肉', price: 5, buyUnitFee: 1, stockBuyUnitFee: 1 }
         ]
       }).setRemark('updatePrice：猪肉单价 2→5'),
-      listNoteHis({
+      listHis({
         name: '查询改价历史',
-        remark: 'updatePrice 记 noteItem 的 oldData/newData，不写整单 note',
-        checkArray: [
-          {
-            action: 'updateCntAndPrice',
-            tableName: 'noteItem',
-            parentTable: 'note',
-            data: {
-              remark: '修改数量价格:猪肉',
-              oldData: {
-                instockCnt: 10,
-                price: 2
-              },
-              newData: {
-                instockCnt: 10,
-                price: 5
-              }
-            }
-          }
-        ],
-        check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'note', action: 'updateCntAndPrice' })
-          checkNoteItemUpdateHis(
-            findHis(result, item => item.tableName == 'noteItem' && item.action == 'updateCntAndPrice'),
-            {
-              action: 'updateCntAndPrice',
-              oldPrice: 2,
-              newPrice: 5,
-              oldInstockCnt: 10,
-              newInstockCnt: 10
-            }
-          )
+        remark: '标题修改订单，只有一条',
+        tableName: 'note',
+        tableId: '${noteId}',
+        title: '修改订单',
+        hasItems: true,
+        hisId: 'priceHisId',
+        check(rows) {
+          CheckUtil.expectEqual(countTitle(rows, '修改订单'), 1);
         }
       }),
+      hisItems({
+        name: '查询改价明细',
+        remark: '只改价，一条价格文案，没有数量',
+        hisId: 'priceHisId',
+        check(items) {
+          let row = itemOf(items, '猪肉');
+          CheckUtil.expectNotNull(row);
+          CheckUtil.expectEqual(row.msg.length, 1);
+          expectPriceArrow(row.msg[0], 2, 5);
+        }
+      }),
+      new UpdateCntAndPrice({
+        name: '重复修改相同价格',
+        changes: [
+          { name: '猪肉', price: 5, buyUnitFee: 1, stockBuyUnitFee: 1 }
+        ]
+      }).setRemark('价格和数量都没变，不新增记录'),
+      new QueryAction({
+        name: '确认没有新的改价记录',
+        url: '/app/updateHis/listUpdateHis',
+        query: {
+          tableName: 'note',
+          tableId: '${noteId}'
+        }
+      }, {
+        check(result) {
+          let rows: any[] = result.result.content ?? [];
+          CheckUtil.expectEqual(countTitle(rows, '修改订单'), 1);
+        }
+      }).setRemark('未修改不插入'),
       new UpdateCntAndPrice({
         name: '修改入库价格和数量',
         changes: [
           { name: '猪肉', price: 4, instockCnt: 12, buyUnitFee: 1, stockBuyUnitFee: 1 }
         ]
       }).setRemark('updatePrice：单价 5→4，入库数量 10→12'),
-      listNoteHis({
+      listHis({
         name: '查询改价改量历史',
-        remark: '同时改价格和入库数量：oldData/newData 都记，detail 含原来/新/价格/数量',
-        checkArray: [
-          {
-            action: 'updateCntAndPrice',
-            tableName: 'noteItem',
-            parentTable: 'note',
-            data: {
-              remark: '修改数量价格:猪肉',
-              oldData: {
-                instockCnt: 10,
-                price: 5
-              },
-              newData: {
-                instockCnt: 12,
-                price: 4
-              }
-            }
-          }
-        ],
-        check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'note', action: 'updateCntAndPrice' })
-          checkNoteItemUpdateHis(
-            findHis(result, item =>
-              item.tableName == 'noteItem'
-              && item.action == 'updateCntAndPrice'
-              && item.data?.newData?.price == 4
-            ),
-            {
-              action: 'updateCntAndPrice',
-              oldPrice: 5,
-              newPrice: 4,
-              oldInstockCnt: 10,
-              newInstockCnt: 12
-            }
-          )
+        remark: '最新一条仍是修改订单',
+        tableName: 'note',
+        tableId: '${noteId}',
+        title: '修改订单',
+        hasItems: true,
+        hisId: 'priceQtyHisId',
+        check(rows) {
+          CheckUtil.expectEqual(countTitle(rows, '修改订单'), 2);
         }
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      hisItems({
+        name: '查询改价改量明细',
+        remark: '价格和数量各一条',
+        hisId: 'priceQtyHisId',
+        check(items) {
+          let row = itemOf(items, '猪肉');
+          CheckUtil.expectNotNull(row);
+          CheckUtil.expectEqual(row.msg.length, 2);
+          expectPriceArrow(row.msg[0], 5, 4);
+          CheckUtil.expectEqual(String(row.msg[1]).indexOf('->') >= 0, true);
+          CheckUtil.expectEqual(String(row.msg[1]).indexOf('元/') >= 0, false);
+        }
+      }),
+      new ListNote({
         status: 'instocked'
-      }).setRemark('取已入库分组，供结算'),
+      }).setRemark('查询已入库订单，供对账'),
       new BatchProcessNote({
         action: 'statement'
-      }).setRemark('批量结算，只记整单 note，不记 noteItem'),
-      listNoteHis({
-        name: '查询结算历史',
-        remark: 'statement 只记 note，detail=title',
-        checkArray: [
-          {
-            action: 'statement',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '结算'
-            }
-          }
-        ],
-        check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'noteItem', action: 'statement' })
-          checkNoteRow(findHis(result, item => item.tableName == 'note' && item.action == 'statement'), 'statement')
+      }).setRemark('批量对账，标题对账'),
+      listHis({
+        name: '查询对账历史',
+        remark: '标题对账，没有明细',
+        tableName: 'note',
+        tableId: '${noteId}',
+        title: '对账',
+        hasItems: false,
+        hisId: 'statementHisId'
+      }),
+      new Action({
+        name: '取消对账',
+        remark: 'cancelStatmentNote，标题取消对账',
+        url: '/app/note/cancelStatmentNote',
+        param: {
+          noteId: '${noteId}',
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}'
         }
+      }),
+      listHis({
+        name: '查询取消对账历史',
+        remark: '标题取消对账，没有明细',
+        tableName: 'note',
+        tableId: '${noteId}',
+        title: '取消对账',
+        hasItems: false,
+        hisId: 'cancelStatementHisId'
+      }),
+      new Action({
+        name: '取消入库',
+        remark: 'batchCancelInstock，标题取消入库',
+        url: '/app/note/batchCancelInstock',
+        param: {
+          noteIds: '${noteIds}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}'
+        }
+      }),
+      listHis({
+        name: '查询取消入库历史',
+        remark: '标题取消入库，没有明细',
+        tableName: 'note',
+        tableId: '${noteId}',
+        title: '取消入库',
+        hasItems: false,
+        hisId: 'cancelInstockHisId'
       })
-    ]
+    ];
   }
 }
 
 class NoteAcceptSendHis extends TestCase {
   constructor() {
-    super({ remark: '关联后第二单自动链接，供应商接单、发货并校验历史' })
+    super({ remark: '关联后第二单自动链接，供应商接单、拣货、发货' });
   }
 
   getName(): string {
-    return '接单发货修改历史'
+    return '接单发货修改历史';
   }
 
   protected buildActions(): BaseTest[] {
@@ -686,11 +688,11 @@ class NoteAcceptSendHis extends TestCase {
         }
       }, {
         buildVariable(result) {
-          let content: any[] = result.result
+          let content: any[] = result.result;
           return {
             noteIds: ArrayUtil.toArray(content, 'noteId'),
             noteId: content[0].noteId
-          }
+          };
         }
       }),
       new Action({
@@ -713,16 +715,16 @@ class NoteAcceptSendHis extends TestCase {
       }, {
         warehouseType: 'supplierWarehouse',
         buildVariable(result) {
-          let content: any[] = result.result.content
+          let content: any[] = result.result.content;
           return {
             supplierNoteIds: ArrayUtil.toArray(content, 'noteId'),
             supplierNoteId: content[0].noteId
-          }
+          };
         }
       }).setRemark('记下供应商链接单 noteId'),
       new Action({
         name: '供应商接单',
-        remark: 'batchProcessNote accept，历史 action=accept',
+        remark: 'batchProcessNote accept，标题接单',
         url: '/app/note/batchProcessNote',
         param: {
           noteIds: '${supplierNoteIds}',
@@ -732,28 +734,19 @@ class NoteAcceptSendHis extends TestCase {
           warehouseGroupId: '${supplierWarehouse.warehouseGroupId}'
         }
       }),
-      listNoteHis({
+      listHis({
         name: '查询接单历史',
-        remark: 'listNoteUpdateHis：整单接单 remark=接单，detail=title',
-        noteId: '${supplierNoteId}',
+        remark: '标题接单，没有明细',
+        tableName: 'note',
+        tableId: '${supplierNoteId}',
         warehouseType: 'supplierWarehouse',
-        checkArray: [
-          {
-            action: 'accept',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '接单'
-            }
-          }
-        ],
-        check(result) {
-          checkNoteRow(findHis(result, item => item.tableName == 'note' && item.action == 'accept'), 'accept')
-        }
+        title: '接单',
+        hasItems: false,
+        hisId: 'acceptHisId'
       }),
       new Action({
         name: '供应商拣货',
-        remark: 'batchProcessNote pick，历史 action=picked',
+        remark: 'batchProcessNote pick，标题拣货',
         url: '/app/note/batchProcessNote',
         param: {
           noteIds: '${supplierNoteIds}',
@@ -763,29 +756,19 @@ class NoteAcceptSendHis extends TestCase {
           warehouseGroupId: '${supplierWarehouse.warehouseGroupId}'
         }
       }),
-      listNoteHis({
+      listHis({
         name: '查询拣货历史',
-        remark: 'pick 只记整单 note，不记 noteItem',
-        noteId: '${supplierNoteId}',
+        remark: '标题拣货，没有明细',
+        tableName: 'note',
+        tableId: '${supplierNoteId}',
         warehouseType: 'supplierWarehouse',
-        checkArray: [
-          {
-            action: 'picked',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '拣货'
-            }
-          }
-        ],
-        check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'noteItem', action: 'picked' })
-          checkNoteRow(findHis(result, item => item.tableName == 'note' && item.action == 'picked'), 'picked')
-        }
+        title: '拣货',
+        hasItems: false,
+        hisId: 'pickHisId'
       }),
       new Action({
         name: '供应商发货',
-        remark: 'batchProcessNote send，历史 action=sended',
+        remark: 'batchProcessNote send，标题发货',
         url: '/app/note/batchProcessNote',
         param: {
           noteIds: '${supplierNoteIds}',
@@ -795,26 +778,16 @@ class NoteAcceptSendHis extends TestCase {
           warehouseGroupId: '${supplierWarehouse.warehouseGroupId}'
         }
       }),
-      listNoteHis({
+      listHis({
         name: '查询发货历史',
-        remark: 'send 只记整单 note，不记 noteItem',
-        noteId: '${supplierNoteId}',
+        remark: '标题发货，没有明细',
+        tableName: 'note',
+        tableId: '${supplierNoteId}',
         warehouseType: 'supplierWarehouse',
-        checkArray: [
-          {
-            action: 'sended',
-            tableName: 'note',
-            parentTable: 'note',
-            data: {
-              remark: '发货'
-            }
-          }
-        ],
-        check(result) {
-          CheckUtil.expectNotFind(result.result.content ?? [], { tableName: 'noteItem', action: 'sended' })
-          checkNoteRow(findHis(result, item => item.tableName == 'note' && item.action == 'sended'), 'sended')
-        }
+        title: '发货',
+        hasItems: false,
+        hisId: 'sendItemHisId'
       })
-    ]
+    ];
   }
 }

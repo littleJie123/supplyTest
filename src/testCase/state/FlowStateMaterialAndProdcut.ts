@@ -9,7 +9,7 @@ import AddMaterial from "../../action/material/AddMaterial";
 import ListMaterial from "../../action/material/ListMaterial";
 import Upload from "../../action/Upload";
 import QueryAction from "../../action/QueryAction";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 
 /**
  * 物料统计和餐品统计（见同目录 FlowStateMaterialAndProdcut.md）。
@@ -482,8 +482,7 @@ class OrderInstockJune1 extends TestCase {
         }
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
       }),
 

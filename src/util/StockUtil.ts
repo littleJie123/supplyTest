@@ -114,6 +114,67 @@ export default class StockUtil {
     return this.isNumEq(price2.price, price.price);
   }
 
+  /** 与 NumUtil.toNum 一致，默认保留 2 位 */
+  static toNum(num: number, n?: number): number {
+    if (num == null) {
+      return 0;
+    }
+    let x = 1;
+    if (n == null) {
+      n = 2;
+    }
+    for (let i = 0; i < n; i++) {
+      x = x * 10;
+    }
+    num = num * x;
+    let ret = Math.round(num);
+    if (Math.abs((num - (ret + 1))) < 0.001) {
+      ret = ret + 1;
+    }
+    return ret / x;
+  }
+
+  /** 与 NumUtil.isDecimal 一致 */
+  static isDecimal(num: number): boolean {
+    if (num == null) {
+      return false;
+    }
+    return Math.floor(num) != num;
+  }
+
+  /**
+   * 与 StockDomain.calPrice 一致：用金额和数量反算单价。
+   * 数量为 0 / null 时返回 null（接口侧不抛错）。
+   * 返回的 price 已 toNum 取整，便于和 listMaterialAmount 对比。
+   */
+  static calPrice(cost: number, stock: StockCntVo): StockPriceVo {
+    if (cost == null) {
+      return null;
+    }
+    if (stock?.cnt == null || this.isNumEq(stock.cnt, 0)) {
+      return null;
+    }
+    let cnt = Math.abs(stock.cnt);
+    let buyUnitFee = stock.buyUnitFee;
+    let price = Math.abs(cost);
+    if (buyUnitFee > 1) {
+      price *= buyUnitFee;
+      buyUnitFee = 1;
+    }
+    if (!this.isDecimal(cnt)) {
+      buyUnitFee = buyUnitFee * cnt;
+      if (buyUnitFee > 1) {
+        buyUnitFee *= -1;
+      }
+    } else {
+      price = price / cnt;
+    }
+    return {
+      price: this.toNum(price),
+      buyUnitFee
+    };
+  }
+
   /** 主单 noteItem → 库存 StockCntVo（instockCnt + buyUnitFee） */
   static storeStockFromNoteItem(item: any): StockCntVo {
     return {

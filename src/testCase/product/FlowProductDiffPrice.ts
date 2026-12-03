@@ -3,7 +3,7 @@ import PreTest from "../PreTest";
 import Action from "../../action/Action";
 import BuildInventory from "../../action/case/BuildInventory";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import BuildUpdateStock from "../../action/case/BuildUpdateStock";
 
 export default class extends TestCase {
@@ -324,10 +324,8 @@ export default class extends TestCase {
         }
       }));
       if (opt?.needInstock || opt?.needStatement) {
-        ret.push(new ListNoteGroup({
-          groupType: 'NoteDay',
-          status: 'normal',
-
+        ret.push(new ListNote({
+          status: 'normal'
         }));
         ret.push(new Action({
           name: '入库',
@@ -360,10 +358,8 @@ export default class extends TestCase {
       }
 
       if (opt?.needStatement) {
-        ret.push(new ListNoteGroup({
-          groupType: 'NoteDay',
-          status: 'instocked',
-
+        ret.push(new ListNote({
+          status: 'instocked'
         }));
         ret.push(new BatchProcessNote({
           action: 'statement'

@@ -9,7 +9,7 @@ import Recal from "../../action/Recal";
 import CheckStock from "../../action/CheckStock";
 import CheckArray from "../../action/CheckArray";
 import CheckCnt from "../../action/CheckCnt";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import Upload from "../../action/Upload";
 import ExcelUploadUtil from "../../util/ExcelUploadUtil";
 
@@ -25,15 +25,16 @@ import ExcelUploadUtil from "../../util/ExcelUploadUtil";
  * 库存时间轴：
  * - 5/1、6/1 盘点（绝对库存，1元/g）
  * - 7/1 createNote→发送→入库（累加，2元/g），再 updateNoteTime 改业务日
- * - 之后 OtherUse 增删改与改日期（isAdd=0）
+ * - 之后 OtherUse 增删改与改日期（isAdd=0）。改已有明细后、重算前，牛肉流水的 cntOfChange、costOfChange 为 null
  * - 删除后再做其他入库（isAdd=1，赠予）：含西瓜 5 个，再改为 8 个并删除猪肉
  * - 最后导入写入已有单据：不校验日期和类型，已有明细保留，相同物料数量累加
+ * - listOtherUse：其他耗用金额按流水汇总（员工餐 20），其他入库用单据上的金额
  *
  * md「牛肉改为1包50g」按 1包+50g=150g=1.5包；「周肉」按猪肉。
  */
 export default class extends TestCase {
   constructor() {
-    super({ remark: '其他耗用：盘点、消耗、其他入库，再导入到已有单据并校验库存和金额' })
+    super({ remark: '其他耗用：盘点、消耗、其他入库，再导入到已有单据并校验库存、金额和列表金额' })
   }
 
   getName(): string {
@@ -134,6 +135,31 @@ export default class extends TestCase {
               buyUnitFee: 1
             }
           ]
+        }
+      }),
+
+      new Action({
+        name: '校验改明细后变动已清空',
+        remark: '重算前查牛肉消耗流水：cntOfChange、costOfChange 已写成 null',
+        url: '/free/query',
+        param: {
+          array: [{
+            table: 'stockRecord',
+            query: {
+              warehouseId: '${warehouse.warehouseId}',
+              warehouseGroupId: '${warehouse.warehouseGroupId}',
+              materialId: '${materialMap.牛肉.materialId}',
+              type: 'otherUse',
+              isDel: 0
+            }
+          }]
+        }
+      }, {
+        check(result) {
+          let rows: any[] = result.result?.stockRecord ?? []
+          CheckUtil.expectEqual(rows.length, 1, `改明细后应有1条牛肉消耗流水，实际=${rows.length}`)
+          CheckUtil.expectEqual(rows[0].cntOfChange == null, true, `cntOfChange 应清空，实际=${rows[0].cntOfChange}`)
+          CheckUtil.expectEqual(rows[0].costOfChange == null, true, `costOfChange 应清空，实际=${rows[0].costOfChange}`)
         }
       }),
 
@@ -308,7 +334,8 @@ export default class extends TestCase {
         }
       }, variable),
 
-      new ImportOtherUse()
+      new ImportOtherUse(),
+      new ListOtherUseCost()
     ]
   }
 
@@ -577,8 +604,7 @@ class OrderInstockJuly1 extends TestCase {
         }
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
       }),
 
@@ -772,6 +798,83 @@ class VerifyStep extends TestCase {
 
   protected buildActions(): BaseTest[] {
     return this.opt.actions
+  }
+}
+
+/**
+ * listOtherUse 的金额。
+ * 其他耗用（不传 isAdd 也一样）按流水汇总，员工餐是 20：西瓜在员工餐前是 130，之后库存 110。
+ * 其他入库用单据上的金额：7月3日 180、天上掉的 220、赠予 30。
+ */
+class ListOtherUseCost extends TestCase {
+  constructor() {
+    super({ remark: 'listOtherUse：其他耗用按流水汇总，其他入库用单据金额' })
+  }
+
+  getName(): string {
+    return '校验列表金额'
+  }
+
+  protected buildActions(): BaseTest[] {
+    return [
+      this.buildList('其他耗用列表金额', 0, (content) => {
+        this.expectConsume(content, '传 isAdd=0')
+      }),
+      this.buildList('不传isAdd的列表金额', null, (content) => {
+        this.expectConsume(content, '不传 isAdd')
+      }),
+      this.buildList('其他入库列表金额', 1, (content) => {
+        this.expectInstock(content)
+      })
+    ]
+  }
+
+  private buildList(name: string, isAdd: number | null, check: (content: any[]) => void): Action {
+    let param: any = {
+      warehouseId: '${warehouse.warehouseId}',
+      warehouseGroupId: '${warehouse.warehouseGroupId}',
+      pageSize: 20
+    }
+    if (isAdd != null) {
+      param.isAdd = isAdd
+    }
+    return new Action({
+      name,
+      remark: name,
+      url: '/app/otherUse/listOtherUse',
+      param
+    }, {
+      check: (result) => {
+        check(result.result?.content ?? [])
+      }
+    })
+  }
+
+  /** 只有员工餐，金额是流水汇总 20，不是表里的 0。 */
+  private expectConsume(content: any[], label: string) {
+    let variable = this.getVariable()
+    CheckUtil.expectEqual(content.length, 1, `${label}应只有员工餐，实际${content.length}条`)
+    let row = content[0]
+    CheckUtil.expectEqual(String(row?.otherUseId), String(variable.mealUseId), `${label}单据不是员工餐`)
+    CheckUtil.expectEqual(Number(row?.isAdd), 0, `${label}isAdd应为0，实际=${row?.isAdd}`)
+    CheckUtil.expectEqual(Number(row?.cost), 20, `${label}金额应为20，实际=${row?.cost}`)
+  }
+
+  /** 三条其他入库都用单据上的金额。 */
+  private expectInstock(content: any[]) {
+    let variable = this.getVariable()
+    CheckUtil.expectEqual(content.length, 3, `其他入库应为3条，实际${content.length}条`)
+    let expects = [
+      { id: variable.otherInstockId, cost: 180, name: '7月3日' },
+      { id: variable.skyUseId, cost: 220, name: '天上掉的' },
+      { id: variable.giftUseId, cost: 30, name: '赠予' }
+    ]
+    for (let expect of expects) {
+      let row = content.find(item => String(item.otherUseId) === String(expect.id))
+      CheckUtil.expectEqual(row != null, true, `${expect.name}不在其他入库列表`)
+      CheckUtil.expectEqual(Number(row?.isAdd), 1, `${expect.name}isAdd应为1，实际=${row?.isAdd}`)
+      CheckUtil.expectEqual(Number(row?.cost), expect.cost, `${expect.name}金额应为${expect.cost}，实际=${row?.cost}`)
+    }
   }
 }
 

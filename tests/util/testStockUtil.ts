@@ -78,6 +78,30 @@ describe('StockUtil', () => {
     });
   });
 
+  describe('calPrice', () => {
+    it('数量为0返回null', () => {
+      expect(StockUtil.calPrice(100, { cnt: 0, buyUnitFee: 1 })).toBeNull();
+    });
+
+    it('整数数量把cnt折进buyUnitFee', () => {
+      expect(StockUtil.calPrice(50, { cnt: 5, buyUnitFee: 1 })).toEqual({
+        price: 50,
+        buyUnitFee: -5
+      });
+      expect(StockUtil.isEqPrice(
+        StockUtil.calPrice(50, { cnt: 5, buyUnitFee: 1 }),
+        { price: 10, buyUnitFee: 1 }
+      )).toBe(true);
+    });
+
+    it('小数数量直接除', () => {
+      expect(StockUtil.calPrice(25, { cnt: 2.5, buyUnitFee: 1 })).toEqual({
+        price: 10,
+        buyUnitFee: 1
+      });
+    });
+  });
+
   describe('fromNoteItem helpers', () => {
     it('storeStockFromNoteItem / storePriceFromNoteItem', () => {
       const item = {

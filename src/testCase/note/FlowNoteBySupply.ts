@@ -8,7 +8,7 @@ import QueryAction from "../../action/QueryAction";
 import SaveShareData from "../../action/shareData/SaveShareData";
 import Action from "../../action/Action";
 import ChangeWarehouse2Supplier from "../../action/user/ChangeWarehouse2Supplier";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
 import SaveMaterial from "../../action/material/SaveMaterial";
 import Fraction from "../../util/Fraction";
@@ -177,13 +177,10 @@ export default class extends TestCase {
 
       }),
       new CreateNote3M(),
-      new ListNoteGroup({
-        len: 1,
-        noteCnt: 1,
-        type: 'Type4Supplier'
+      new ListNote({
+        len: 1
       }, {
-        warehouseType: 'supplierWarehouse',
-
+        warehouseType: 'supplierWarehouse'
       }),
 
       new BatchProcessNote({
@@ -193,14 +190,11 @@ export default class extends TestCase {
       }),
 
 
-      new ListNoteGroup({
-        len: 1,
-        noteCnt: 2,
-        status: 'accept',
-        type: 'Type4Supplier'
+      new ListNote({
+        len: 2,
+        status: 'accept'
       }, {
-        warehouseType: 'supplierWarehouse',
-
+        warehouseType: 'supplierWarehouse'
       }),
 
       new BatchProcessNote({
@@ -209,14 +203,11 @@ export default class extends TestCase {
         warehouseType: 'supplierWarehouse'
       }),
 
-      new ListNoteGroup({
-        len: 1,
-        noteCnt: 2,
-        status: 'picked',
-        type: 'Type4Supplier'
+      new ListNote({
+        len: 2,
+        status: 'picked'
       }, {
-        warehouseType: 'supplierWarehouse',
-
+        warehouseType: 'supplierWarehouse'
       }),
 
       new BatchProcessNote({
@@ -225,14 +216,11 @@ export default class extends TestCase {
         warehouseType: 'supplierWarehouse'
       }),
 
-      new ListNoteGroup({
-        len: 1,
-        noteCnt: 2,
-        status: 'sended',
-        type: 'Type4Supplier'
+      new ListNote({
+        len: 2,
+        status: 'sended'
       }, {
-        warehouseType: 'supplierWarehouse',
-
+        warehouseType: 'supplierWarehouse'
       }),
 
       new BatchProcessNote({
@@ -242,14 +230,11 @@ export default class extends TestCase {
         warehouseType: 'supplierWarehouse'
       }),
 
-      new ListNoteGroup({
-        len: 1,
-        noteCnt: 2,
-        status: 'outstocked',
-        type: 'Type4Supplier'
+      new ListNote({
+        len: 2,
+        status: 'outstocked'
       }, {
-        warehouseType: 'supplierWarehouse',
-
+        warehouseType: 'supplierWarehouse'
       }),
       new BatchProcessNote({
         action: 'statement'
@@ -298,15 +283,11 @@ export default class extends TestCase {
         }
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'statement',
-        type: 'Type4Supplier',
-        len: 1,
-        noteCnt: 2
+        len: 2
       }, {
-        warehouseType: 'supplierWarehouse',
-
+        warehouseType: 'supplierWarehouse'
       }),
 
       new QueryAction({

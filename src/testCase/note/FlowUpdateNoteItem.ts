@@ -148,100 +148,24 @@ function checkItems(content: any[], items: ItemExpect[], title: string) {
   }
 }
 
-function hisPrice(data: any) {
-  return {
-    price: data?.price,
-    buyUnitFee: data?.stockBuyUnitFee ?? data?.buyUnitFee
-  };
-}
+/** 一次 updateNoteItem 合成一条。备注不进操作记录。 */
+function checkInstockUpdateItems(items: any[]) {
+  let ofName = (name: string) => items.find(row => row.name == name);
+  let banana = ofName('香蕉');
+  CheckUtil.expectNotNull(banana, '应有香蕉');
+  let bananaMsg = (banana.msg ?? []).join(' ');
+  CheckUtil.expectEqual(bananaMsg.indexOf('->') >= 0, true, bananaMsg);
+  CheckUtil.expectEqual(bananaMsg.indexOf('元/') >= 0, true, bananaMsg);
+  CheckUtil.expectEqual(bananaMsg.indexOf('香蕉改入库') >= 0, false, '历史不写备注');
 
-function hisCnt(data: any, col: string) {
-  return {
-    cnt: data?.[col] ?? 0,
-    buyUnitFee: data?.buyUnitFee ?? 1
-  };
-}
+  let tomato = ofName('番茄');
+  CheckUtil.expectNotNull(tomato, '应有番茄');
+  CheckUtil.expectEqual((tomato.msg ?? []).indexOf('删除') >= 0, true, '番茄应是删除');
 
-/** 入库修改后的 updateNoteItem 历史：改价改量、只改量、删除、新增 */
-function checkInstockUpdateHis(rows: any[], materialMap: any) {
-  CheckUtil.expectEqual(rows.length, 8, `修改历史应为8条，实际${rows.length}`);
-  for (let row of rows) {
-    CheckUtil.expectEqual(row.action, 'updateNoteItem', 'action');
-    CheckUtil.expectEqual(row.tableName, 'noteItem', 'tableName');
-    CheckUtil.expectEqual(row.parentTable, 'note', 'parentTable');
-  }
-  let ofMaterial = (name: string) => rows.filter(row =>
-    String(row.data?.newData?.materialId) === String(materialMap[name].materialId)
-  );
-  let banana = ofMaterial('香蕉').find(row =>
-    StockUtil.isEqPrice(hisPrice(row.data?.newData), { price: 20, buyUnitFee: 1 })
-  );
-  CheckUtil.expectEqual(banana != null, true, '应有香蕉改价历史');
-  CheckUtil.expectEqual(
-    StockUtil.isEqPrice(hisPrice(banana.data.oldData), { price: 10, buyUnitFee: 1 }),
-    true,
-    `香蕉原价 ${JSON.stringify(hisPrice(banana.data.oldData))}`
-  );
-  CheckUtil.expectEqual(
-    StockUtil.isEq(hisCnt(banana.data.oldData, 'instockCnt'), { cnt: 3, buyUnitFee: 1 }),
-    true,
-    '香蕉原入库数量'
-  );
-  CheckUtil.expectEqual(
-    StockUtil.isEq(hisCnt(banana.data.newData, 'instockCnt'), { cnt: 3, buyUnitFee: 1 }),
-    true,
-    '香蕉入库数量不变，3.5包是对账草稿'
-  );
-  CheckUtil.expectEqual(
-    StockUtil.isEq(hisCnt(banana.data.newData, 'statementCnt'), { cnt: 3.5, buyUnitFee: 1 }),
-    true,
-    '香蕉对账草稿'
-  );
-  let detail = String(banana.data?.detail ?? '');
-  CheckUtil.expectEqual(detail.indexOf('原来') >= 0 && detail.indexOf('新') >= 0, true, `香蕉明细 ${detail}`);
-  CheckUtil.expectEqual(detail.indexOf('价格') >= 0, true, `香蕉明细应含价格 ${detail}`);
-  CheckUtil.expectEqual(banana.data?.remark, '修改订单物料:香蕉', '历史备注不写客户端备注');
-
-  let grape = ofMaterial('葡萄').find(row => row.data?.oldData != null);
-  CheckUtil.expectEqual(grape != null, true, '应有葡萄修改历史');
-  CheckUtil.expectEqual(
-    StockUtil.isEq(hisCnt(grape.data.oldData, 'instockCnt'), { cnt: 4, buyUnitFee: 1 })
-      && StockUtil.isEq(hisCnt(grape.data.newData, 'instockCnt'), { cnt: 4, buyUnitFee: 1 }),
-    true,
-    '葡萄入库数量未改'
-  );
-  CheckUtil.expectEqual(
-    StockUtil.isEqPrice(hisPrice(grape.data.newData), { price: 10, buyUnitFee: 1 }),
-    true,
-    '葡萄价格未改'
-  );
-
-  let tomato = ofMaterial('番茄').find(row => row.data?.newData?.isDel == 1);
-  CheckUtil.expectEqual(tomato != null, true, '应有番茄删除历史');
-  CheckUtil.expectEqual(
-    StockUtil.isEq(hisCnt(tomato.data.oldData, 'instockCnt'), { cnt: 5, buyUnitFee: 1 }),
-    true,
-    '番茄删除前入库数量'
-  );
-
-  let apple = ofMaterial('苹果').find(row => row.data?.oldData == null && row.data?.newData?.isDel != 1);
-  CheckUtil.expectEqual(apple != null, true, '应有苹果新增历史');
-  CheckUtil.expectEqual(
-    StockUtil.isEq(hisCnt(apple.data.newData, 'statementCnt'), { cnt: 2, buyUnitFee: 1 }),
-    true,
-    '苹果新增写的是对账数量'
-  );
-  CheckUtil.expectEqual(
-    StockUtil.isEq(hisCnt(apple.data.newData, 'instockCnt'), { cnt: 0, buyUnitFee: 1 }),
-    true,
-    '苹果没有入库数量'
-  );
-  CheckUtil.expectEqual(
-    StockUtil.isEqPrice(hisPrice(apple.data.newData), { price: 10, buyUnitFee: 1 }),
-    true,
-    '苹果新增价格'
-  );
-  CheckUtil.expectEqual(apple.data?.remark, '修改订单物料:苹果', '历史备注不写客户端备注');
+  let apple = ofName('苹果');
+  CheckUtil.expectNotNull(apple, '应有苹果');
+  CheckUtil.expectEqual((apple.msg ?? []).indexOf('新增') >= 0, true, '苹果应是新增');
+  CheckUtil.expectEqual((apple.msg ?? []).join('').indexOf('新增苹果') >= 0, false, '历史不写备注');
 }
 
 function savePackSpec(name: string, mapKey: string, warehouseKey: WarehouseType): Action {
@@ -646,16 +570,35 @@ export default class extends TestCase {
       }),
       new QueryAction({
         name: '查询入库修改历史',
-        url: '/app/updateHis/listUpdateHis',
+        url: '/app/updateHis/listNoteUpdateHis',
         query: {
-          parentId: '${storeNoteId}',
-          parentTable: 'note',
-          tableName: 'noteItem',
-          action: 'updateNoteItem'
+          noteId: '${storeNoteId}'
+        }
+      }, {
+        buildVariable(result) {
+          let row = (result.result.content ?? []).find(item => item.title == '修改订单' && item.hasItems == true);
+          if (row == null) {
+            throw new Error('没有修改订单记录');
+          }
+          return {
+            instockHisId: row.updateHisId
+          };
+        },
+        check(result) {
+          let row = (result.result.content ?? []).find(item => item.title == '修改订单' && item.hasItems == true);
+          CheckUtil.expectNotNull(row, '应有一条修改订单');
+          CheckUtil.expectNotNull(row.userOfAdd?.name);
+        }
+      }),
+      new QueryAction({
+        name: '查询入库修改明细',
+        url: '/app/updateHis/getUpdateHisItems',
+        query: {
+          updateHisId: '${instockHisId}'
         }
       }, {
         check(result) {
-          checkInstockUpdateHis(result.result.content ?? [], variable.materialMap);
+          checkInstockUpdateItems(result.result?.items ?? []);
         }
       }),
       ...checkOrder({

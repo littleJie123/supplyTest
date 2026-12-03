@@ -2,7 +2,7 @@ import { BaseTest, TestCase } from 'testflow';
 import AddMaterial2Note from '../../action/note/AddMaterial2Note';
 import BatchProcessNote from '../../action/note/BatchProcessNote';
 import CreateNote3M from '../../action/note/CreateNote3M';
-import ListNoteGroup from '../../action/note/ListNoteGroup';
+import ListNote from '../../action/note/ListNote';
 import QueryAction from '../../action/QueryAction';
 import PreTest from '../PreTest';
 
@@ -50,10 +50,9 @@ export default class extends TestCase {
           return { instockedNoteId: row.noteId };
         }
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 2
+      new ListNote({
+        status: 'normal',
+        len: 2
       }),
       new BatchProcessNote({ action: 'instock' }),
       new AddMaterial2Note({

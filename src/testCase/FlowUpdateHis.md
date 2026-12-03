@@ -1,31 +1,37 @@
 # 简介
-测试修改历史（`updateHis`）：供应商/仓库改名、供应关系增删改、订单发单/入库/改价/改价改量/结算，以及关联后供应商接单、发货。订单历史走 `listNoteUpdateHis`；供应关系/供应商/仓库仍走 `listUpdateHis`。
+测试修改历史。列表走 `listUpdateHis`，参数是 `tableName`、`tableId`，只看 `title`、`hasItems`、操作人和日期。有明细再调 `getUpdateHisItems`，看 `name` 和 `msg`。
 
 # 测试步骤
 1. 引用 `PreTest`：创建餐厅、供应商1/2、物料。
-2. **订单状态历史**（`listNoteUpdateHis`，`noteId`）
-   1. `createNote`：餐厅向供应商1下单猪肉，数量 10、单价 2。
-   2. `sendNote`：`action=normal`，`remark=发单`，`detail` 为订单 title，无 oldData/newData；`parentTable=note`。
-   3. `batchProcessNote instock`：只记整单 `note`（`action=instocked`，`detail`=title），**不写** noteItem。
-   4. `updatePrice`：猪肉单价 2→5；只记 `noteItem` 的 `oldData`/`newData`（数量 `instockCnt=10`，价格 2→5，含 `stockBuyUnitFee`/`buyUnitFee`/`materialId`），不写整单 note；Hat 的 `detail` 只含变化项（有「原来」「新」「价格」，无「数量」）。
-   5. `updatePrice`：同时改单价 5→4、入库数量 10→12；`oldData`/`newData` 都记 `instockCnt` 和 `price`；`detail` 含「原来」「新」「价格」「数量」。
-   6. `batchProcessNote statement`：只记整单 `note`（`action=statement`），**不写** noteItem。
-3. **供应关系历史**（`listUpdateHis`，`tableName=supplierMaterial`）：猪肉新增供应商2报价（单价 15）→ `updatePrice` 改为 25 → 删除。
-   - add：只记 `newData`（`materialId`/`supplierId`/`price`/`buyUnitFee`），`parentTable=material`。
-   - update：只记变化字段到 `newData`（price 变则 buyUnitFee 成对），无 oldData。
-   - del：只记 `oldData`。
-4. **供应商/仓库**：供应商1 改名为供应商A（`newData.name`、`warehouseGroupId` 非空）；餐厅连续改名为新餐厅2、新餐厅3。
-5. 引用 `PreCreateNoteAndLink`（供应商名为供应商A）：首单分享接单。查 `Supplier_Link` 关联历史。
-6. **接单/发货历史**（第二单自动链接，不需再分享）
-   1. 切回餐厅，再下一单猪肉并 `sendNote`。
-   2. 切到供应商仓，对 `status=normal` 的链接单 `batchProcessNote accept`：`listNoteUpdateHis`，`action=accept`，`remark=接单`，`detail=title`。
-   3. `batchProcessNote send`：只记整单 `note`（`action=sended`），**不写** noteItem。
+2. **订单**
+   1. `createNote` 后 `listUpdateHis`（`tableName=note`，`tableId=noteId`）为空。
+   2. `sendNote`：标题「创建订单」，`hasItems` false，详情 `items` 为空。
+   3. `batchProcessNote instock`：标题「入库」，`hasItems` false。
+   4. `updatePrice` 猪肉单价 2→5：一条「修改订单」。详情只有猪肉的价格，`msg` 一条，新旧价格比等于 5/2。
+   5. 再提交相同价格：仍只有一条「修改订单」。
+   6. `updatePrice` 单价 5→4、入库数量 10→12：两条「修改订单」。最新详情有价格和数量各一条。
+   7. `batchProcessNote statement`：标题「对账」，`hasItems` false。
+   8. `cancelStatmentNote`：标题「取消对账」，`hasItems` false。
+   9. `batchCancelInstock`：标题「取消入库」，`hasItems` false。
+3. **供应关系**（记在物料上，`tableName=material`）
+   - 新增供应商2 单价 15：标题「修改物料」，明细名称为供应商2，价格以 `15元/` 开头。物料上还有创建时的「保存物料」。
+   - 改价 15→25：价格箭头，单位相同。
+   - 删除：`msg` 为「删除」。
+4. **供应商 / 餐厅**
+   - 供应商1 改为供应商A：标题「修改供应商」，明细 `供应商1->供应商A`。另有「新增供应商」。
+   - 餐厅连续改为新餐厅2、新餐厅3：两条「修改餐厅」，最新明细 `新餐厅2->新餐厅3`。另有「新增餐厅」。
+5. 引用 `PreCreateNoteAndLink`（供应商名为供应商A）。切回餐厅。
+   - 供应商历史标题「关联供应商」，明细 `msg` 为「关联」，名称含「新供应商」。
+   - 订单历史标题「关联订单」，`hasItems` false。
+6. **接单 / 拣货 / 发货**（第二单自动链接）
+   1. 餐厅再下一单并 `sendNote`。
+   2. 供应商仓对 `status=normal` 的链接单 `batchProcessNote accept`：标题「接单」。
+   3. `pick`：标题「拣货」。
+   4. `send`：标题「发货」。三者 `hasItems` 都是 false。
 
 # 注意点
 - 每个步骤如果需要调用多次接口，请把它集合成 TestCase；只有 1 个 Action 时不要包成 TestCase。
 - 每个 TestCase 或者 action 都要有备注说明该步骤执行的内容（detail 仅弹窗显示备注）。
-- 列表接口 `deFormat` 后业务内容在 `row.data`（`remark`/`detail`/`oldData`/`newData`）。noteItem/supplierMaterial 的物料名 remark（如 `修改数量价格:猪肉`）由 UpdateHisHat 在查询时补上，写入时不带名称。
-- 订单相关查询改用 `/app/updateHis/listNoteUpdateHis`（`noteId` → `parentId` 且 `parentTable=note`），一次查出 note 与 noteItem。
-- send / instock / statement 只记 note（`detail`=title，无 oldData/newData）；updatePrice 只记 noteItem（oldData+newData）。两者只记一个。
-- `supplierMaterial` 的 parent 是 `materialId`/`material`；add 用 newData，update 只记变化字段。
-- 链接单：只有第一单走分享/接单；再次发单会自动生成链接单，供应商侧为 `normal`，需要手动接单。
+- 列表不再返回 `action`、`remark`、`detail`、`parentTable`。订单按 `noteId` 查 `tableName=note`。
+- 供应关系、供应商、餐厅走 `listUpdateHis` 的 `tableName` + `tableId`。供应关系的 `tableId` 是物料 id。
+- 价格文案在查询时生成。订单价格允许换到供货单位，所以只校验换算比例，不写死「元/斤」。

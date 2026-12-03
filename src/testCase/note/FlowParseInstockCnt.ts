@@ -1,6 +1,6 @@
 import { BaseTest, CheckUtil, HttpAction, TestCase } from "testflow";
 import PreTest from "../PreTest";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
 import QueryAction from "../../action/QueryAction";
 import UpdateCntAndPrice from "../../action/note/UpdateCntAndPrice";
@@ -117,11 +117,10 @@ export default class extends TestCase {
         }
       }).setRemark('发单'),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 1
-      }).setRemark('待入库分组'),
+      new ListNote({
+        status: 'normal',
+        len: 1
+      }).setRemark('查询待入库订单'),
 
       new BatchProcessNote({
         action: 'instock'

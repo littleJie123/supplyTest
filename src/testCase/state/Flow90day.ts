@@ -2,7 +2,7 @@ import { ArrayUtil, BaseTest, DateUtil, TestCase } from "testflow";
 import ListSupplier from "../../action/supplier/ListSupplier";
 import Action from "../../action/Action";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import FindLastUserId from "../../action/user/FindLastUserId";
 import GetOpenId from "../../action/user/GetOpenId";
 import AddWarehouse from "../../action/warehouse/AddWarehouse";
@@ -155,10 +155,8 @@ export default class extends TestCase {
         status: 'normal'
       }
     }));
-    ret.push(new ListNoteGroup({
-      groupType: 'NoteDay',
-      status: 'normal',
-
+    ret.push(new ListNote({
+      status: 'normal'
     })),
       ret.push(new BatchProcessNote({
         action: 'instock'

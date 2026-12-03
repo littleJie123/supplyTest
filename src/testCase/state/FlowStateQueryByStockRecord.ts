@@ -1,7 +1,7 @@
 import { ArrayUtil, BaseTest, CheckUtil, TestCase } from "testflow";
 import PreTestWithMeat from "../PreTestWithMeat";
 import Action from "../../action/Action";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import Recal from "../../action/Recal";
 
 /**
@@ -135,8 +135,7 @@ class OrderInstockJuly1 extends TestCase {
         }
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
       }),
 

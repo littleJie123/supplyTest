@@ -2,12 +2,11 @@ import { BaseTest, CheckUtil, DateUtil, TestCase } from "testflow";
 import ListMaterial from "../../action/material/ListMaterial";
 import AddPurcharse from "../../action/note/AddPurcharse";
 import CreateNote3M from "../../action/note/CreateNote3M";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import UpdatePurchase from "../../action/note/UpdatePurchase";
 import PreTest from "../PreTest";
 import ListNoteItem from "../../action/noteItem/ListNoteItem";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
-import ListNoteFromGroup from "../../action/note/ListNoteFromGroup";
 import BatchProcessByNoteId from "../../action/note/BatchProcessByNoteId";
 import CreateBillAllNotes from "../../action/bill/CreateBillAllNotes";
 import AddMaterial from "../../action/material/AddMaterial";
@@ -54,40 +53,33 @@ export default class extends TestCase {
         hasPurcharse: 0
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 2
+      new ListNote({
+        status: 'normal',
+        len: 2
       }),
+      ...this.buildListMyNote(),
 
       new BatchProcessNote({
         action: 'instock'
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'instocked',
-        len: 1,
-        noteCnt: 2
+        len: 2
       }),
       new BatchProcessNote({
         action: 'statement'
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'statement',
-        len: 1,
-        noteCnt: 2
+        len: 2
       }),
 
       // 第二界面处理
       new CreateNote3M(),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 2
-      }),
-      new ListNoteFromGroup({
+      new ListNote({
+        status: 'normal',
+        len: 2,
         notes: [
           { cost: 846 },
           { cost: 500 }
@@ -99,13 +91,9 @@ export default class extends TestCase {
       new BatchProcessByNoteId({
         index: 1
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'instocked',
-        len: 1,
-        noteCnt: 2
-      }),
-      new ListNoteFromGroup({
+        len: 2,
         notes: [
           { cost: 846 },
           { cost: 500 }
@@ -120,11 +108,9 @@ export default class extends TestCase {
         action: 'statement'
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'statement',
-        len: 1,
-        noteCnt: 4
+        len: 4
       }),
 
       // 第三页面处理
@@ -205,10 +191,9 @@ export default class extends TestCase {
           }
         ]
       }).getActions(),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 4
+      new ListNote({
+        status: 'normal',
+        len: 4
       }),
       new ListNoteItem({
         supplierName: '供应商1'
@@ -611,6 +596,114 @@ export default class extends TestCase {
       new BatchCancelInstockCase()
 
     ]
+  }
+
+  /**
+   * my=1 只查当前用户创建的订单。
+   * 把其中一单的 addUser 改成其他人，确认被过滤掉，再改回。
+   * 未设昵称时，UsersHat 返回的名字是工蜂加用户 id。
+   */
+  private buildListMyNote(): BaseTest[] {
+    let variable = this.getVariable();
+    return [
+      new QueryAction({
+        name: '查询订单创建人',
+        url: '/app/note/listNote',
+        query: {
+          status: 'normal',
+          warehouseId: '${warehouse.warehouseId}'
+        }
+      }, {
+        check(result) {
+          let content: any[] = result.result.content ?? [];
+          let expectName = `工蜂${variable.usersId}`;
+          CheckUtil.expectEqual(content.length, 2, `应查出2单，实际=${content.length}`);
+          for (let row of content) {
+            CheckUtil.expectEqual(
+              Number(row.addUser),
+              Number(variable.usersId),
+              `订单${row.noteId}创建人应为当前用户`
+            );
+            CheckUtil.expectEqual(
+              row.userOfAdd?.name,
+              expectName,
+              `订单${row.noteId}创建人名字应为${expectName}，实际=${row.userOfAdd?.name}`
+            );
+          }
+        }
+      }).setRemark('listNote 用 UsersHat 返回 addUser 的名字'),
+      new Action({
+        name: '把一单改成其他用户',
+        url: '/free/update',
+        method: 'POST',
+        param: {
+          table: 'note',
+          cdts: [{ col: 'noteId', val: '${notes.1.noteId}' }],
+          data: { addUser: 0 }
+        }
+      }),
+      new QueryAction({
+        name: '查询我的订单',
+        url: '/app/note/listNote',
+        query: {
+          status: 'normal',
+          my: 1,
+          warehouseId: '${warehouse.warehouseId}'
+        }
+      }, {
+        check(result) {
+          let content: any[] = result.result.content ?? [];
+          let mineId = variable.notes[0].noteId;
+          let otherId = variable.notes[1].noteId;
+          CheckUtil.expectEqual(content.length, 1, `我的订单应只有1单，实际=${content.length}`);
+          CheckUtil.expectEqual(
+            content.some(row => row.noteId == mineId),
+            true,
+            'my=1应查出当前用户的订单'
+          );
+          CheckUtil.expectEqual(
+            content.some(row => row.noteId == otherId),
+            false,
+            'my=1只保留当前用户的订单'
+          );
+          for (let row of content) {
+            CheckUtil.expectEqual(
+              Number(row.addUser),
+              Number(variable.usersId),
+              `订单${row.noteId}创建人应为当前用户`
+            );
+          }
+        }
+      }).setRemark('my=1 只返回 addUser 为当前用户的订单'),
+      new QueryAction({
+        name: '不限创建人仍查出两单',
+        url: '/app/note/listNote',
+        query: {
+          status: 'normal',
+          warehouseId: '${warehouse.warehouseId}'
+        }
+      }, {
+        check(result) {
+          let content: any[] = result.result.content ?? [];
+          CheckUtil.expectEqual(content.length, 2, `不传my应查出2单，实际=${content.length}`);
+          CheckUtil.expectEqual(
+            content.some(row => row.noteId == variable.notes[1].noteId),
+            true,
+            '不传my应查出其他用户的订单'
+          );
+        }
+      }),
+      new Action({
+        name: '恢复订单创建人',
+        url: '/free/update',
+        method: 'POST',
+        param: {
+          table: 'note',
+          cdts: [{ col: 'noteId', val: '${notes.1.noteId}' }],
+          data: { addUser: '${usersId}' }
+        }
+      })
+    ];
   }
 
   /**

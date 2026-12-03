@@ -2,7 +2,7 @@ import { ArrayUtil, BaseTest, CheckUtil, DateUtil, HttpAction, TestCase } from "
 
 import Action from "../../action/Action";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import PreTest from "../PreTest";
 const S_Days = 90;
 const S_InstockDay = 15;
@@ -437,10 +437,8 @@ export default class extends TestCase {
       }
     })
     )
-    ret.push(new ListNoteGroup({
-      groupType: 'NoteDay',
-      status: 'normal',
-
+    ret.push(new ListNote({
+      status: 'normal'
     })),
       ret.push(new BatchProcessNote({
         action: 'instock'

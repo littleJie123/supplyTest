@@ -1,7 +1,7 @@
 import { BaseTest, CheckUtil, DateUtil, DownloadExcelAction, HttpAction, TestCase } from "testflow";
 import PreTest from "../PreTest";
 import Action from "../../action/Action";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import SaveShareData from "../../action/shareData/SaveShareData";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
 
@@ -191,18 +191,17 @@ class SceneSameDayMix extends TestCase {
         }
       }).setRemark('发当日2箱单'),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 2
-      }).setRemark('当日分组应有2单'),
+      new ListNote({
+        status: 'normal',
+        len: 2
+      }).setRemark('当日应有2单'),
 
       new SaveShareData({
         data: {
           group: {
             groupType: 'NoteDay',
             status: 'normal',
-            sysAddTime: '${noteGroup.day}'
+            sysAddTime: '${noteDay}'
           },
           warehouseId: '${warehouse.warehouseId}',
           warehouseGroupId: '${warehouse.warehouseGroupId}'
@@ -294,10 +293,9 @@ class SceneCrossDayMix extends TestCase {
         }
       }).setRemark('发3瓶单'),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
-      }).setRemark('待入库分组（含当日未入库单）'),
+      }).setRemark('查询待入库订单'),
 
       new BatchProcessNote({
         action: 'instock'
@@ -354,11 +352,9 @@ class SceneCrossDayMix extends TestCase {
         }
       }).setRemark('发1箱单'),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal',
-        len: 1,
-        noteCnt: 1
+        len: 1
       }).setRemark('待入库：仅1箱单'),
 
       new BatchProcessNote({

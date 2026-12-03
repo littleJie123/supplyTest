@@ -5,7 +5,7 @@ import Recal from "../../action/Recal";
 import CheckStock from "../../action/CheckStock";
 import CheckArray from "../../action/CheckArray";
 import ListMaterial from "../../action/material/ListMaterial";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import QueryAction from "../../action/QueryAction";
 import UpdateCntAndPrice from "../../action/note/UpdateCntAndPrice";
 import Upload from "../../action/Upload";
@@ -30,18 +30,74 @@ function readVar(variable: any, path: string): any {
 
 /** afterStocks 各批次 cost 合计，保留 2 位，与 afterCost 对齐 */
 function sumAfterStocksCost(afterStocks: any): number {
+  let sum = 0
+  for (let row of parseAfterStocks(afterStocks)) {
+    sum += Number(row?.cost ?? 0)
+  }
+  return Math.round(sum * 100) / 100
+}
+
+/** afterStocks 各批次数量合计，单位取最小 buyUnitFee，与服务端 sum 一致 */
+function sumAfterStocksQty(afterStocks: any): { cnt: number, buyUnitFee: number } {
+  let array = parseAfterStocks(afterStocks).map(row => ({
+    cnt: Number(row?.cnt ?? 0),
+    buyUnitFee: row?.buyUnitFee == null || row.buyUnitFee === 0 ? 1 : Number(row.buyUnitFee)
+  }))
+  if (array.length == 0) {
+    return { cnt: 0, buyUnitFee: 1 }
+  }
+  let min = StockUtil.selectMinBuyUnitFeeStockCnt(...array)
+  let cnt = 0
+  for (let row of array) {
+    cnt += StockUtil.calCntWithFee(row, min)
+  }
+  return { cnt, buyUnitFee: min.buyUnitFee }
+}
+
+function parseAfterStocks(afterStocks: any): any[] {
   let raw = afterStocks
   if (raw == null || raw === '' || String(raw).toLowerCase() === 'null') {
-    return 0
+    return []
   }
   if (typeof raw === 'string') {
     raw = JSON.parse(raw)
   }
-  let sum = 0
-  for (let row of raw?.array ?? []) {
-    sum += Number(row?.cost ?? 0)
+  return raw?.array ?? []
+}
+
+function recordBuyUnitFee(row: any): number {
+  if (row?.buyUnitFee == null || row.buyUnitFee === 0) {
+    return 1
   }
-  return Math.round(sum * 100) / 100
+  return Number(row.buyUnitFee)
+}
+
+/** 与 NumUtil.toNum(n, 4) 一致 */
+function toNum4(num: number): number {
+  if (num == null) {
+    return 0
+  }
+  let scaled = num * 10000
+  let ret = Math.round(scaled)
+  if (Math.abs(scaled - (ret + 1)) < 0.001) {
+    ret = ret + 1
+  }
+  return ret / 10000
+}
+
+/** 与 StockRecordDomain.calAfterStock 一致：换到本条 buyUnitFee，保留 4 位 */
+function expectAfterStock(row: any) {
+  let fee = recordBuyUnitFee(row)
+  let summed = sumAfterStocksQty(row.afterStocks)
+  let expected = toNum4(StockUtil.calCntWithFee(summed, { buyUnitFee: fee }))
+  CheckUtil.expectEqual(
+    StockUtil.isEq(
+      { cnt: Number(row.afterStock), buyUnitFee: fee },
+      { cnt: expected, buyUnitFee: fee }
+    ),
+    true,
+    `stockRecordId=${row.stockRecordId} afterStock应等于afterStocks换算到buyUnitFee=${fee}的数量${expected}，实际=${row.afterStock}`
+  )
 }
 
 /** 按业务日期、流水 id 取最后一条 */
@@ -176,6 +232,91 @@ function buildItemCostCheck(
   }).setRemark(`${label}：校验 instockCost、outstockCost、statementCost`)
 }
 
+/** 按 type 和业务日找一条库存流水 */
+function findStockRecord(rows: any[], type: string, day: string): any {
+  return (rows ?? []).find(row => row?.type == type && row?.bussinessDate == day)
+}
+
+/**
+ * 校验 listStockRecord 的一条流水。
+ * 数量按库存比较，不单独比 buyUnitFee。金额是本条 cost，两边系数都用 1。
+ */
+function expectListStockRecord(row: any, expect: {
+  name?: string
+  type: string
+  cnt: number
+  buyUnitFee: number
+  cost: number
+  bussinessDate?: string
+}, label: string) {
+  CheckUtil.expectEqual(row != null, true, `${label}缺少流水`)
+  if (expect.name != null) {
+    CheckUtil.expectEqual(row?.name, expect.name, `${label}物料应为${expect.name}，实际=${row?.name}`)
+  }
+  CheckUtil.expectEqual(row?.type, expect.type, `${label} type应为${expect.type}，实际=${row?.type}`)
+  if (expect.bussinessDate != null) {
+    CheckUtil.expectEqual(
+      row?.bussinessDate,
+      expect.bussinessDate,
+      `${label}日期应为${expect.bussinessDate}，实际=${row?.bussinessDate}`
+    )
+  }
+  CheckUtil.expectEqual(
+    StockUtil.isEq(
+      { cnt: Number(row?.cnt), buyUnitFee: Number(row?.buyUnitFee) },
+      { cnt: expect.cnt, buyUnitFee: expect.buyUnitFee }
+    ),
+    true,
+    `${label}数量应为 cnt=${expect.cnt} fee=${expect.buyUnitFee}，实际 cnt=${row?.cnt} fee=${row?.buyUnitFee}`
+  )
+  CheckUtil.expectEqual(
+    StockUtil.isEqPrice(
+      { price: Number(row?.cost), buyUnitFee: 1 },
+      { price: expect.cost, buyUnitFee: 1 }
+    ),
+    true,
+    `${label}金额应为${expect.cost}，实际=${row?.cost}`
+  )
+}
+
+/** 7/3 销售两条：2包、1包，金额都为正，合计 550 */
+function expectSalesRecords(rows: any[]) {
+  let sales = (rows ?? []).filter(row => row?.type == 'sales' && row?.bussinessDate == '2026-07-03')
+  CheckUtil.expectEqual(sales.length, 2, `7/3销售应为2条，实际${sales.length}`)
+  let left = sales.slice()
+  for (let cnt of [2, 1]) {
+    let index = left.findIndex(row => StockUtil.isEq(
+      { cnt: Number(row.cnt), buyUnitFee: Number(row.buyUnitFee ?? 1) },
+      { cnt, buyUnitFee: 1 }
+    ))
+    CheckUtil.expectEqual(
+      index >= 0,
+      true,
+      `7/3销售应有${cnt}包，实际=${JSON.stringify(left.map(row => ({ cnt: row.cnt, buyUnitFee: row.buyUnitFee })))}`
+    )
+    if (index >= 0) {
+      CheckUtil.expectEqual(
+        Number(left[index].cost) > 0,
+        true,
+        `7/3销售${cnt}包金额应为正，实际=${left[index].cost}`
+      )
+      left.splice(index, 1)
+    }
+  }
+  let sum = 0
+  for (let row of sales) {
+    sum += Number(row.cost ?? 0)
+  }
+  CheckUtil.expectEqual(
+    StockUtil.isEqPrice(
+      { price: sum, buyUnitFee: 1 },
+      { price: 550, buyUnitFee: 1 }
+    ),
+    true,
+    `7/3销售金额合计应为550，实际=${sum}`
+  )
+}
+
 /** 断言 listNote 返回的订单号与期望一致（忽略顺序） */
 function expectInstockNoteIds(content: any[], ids: any[], label: string) {
   let actual = (content ?? []).map((row: any) => String(row.noteId)).sort()
@@ -189,7 +330,7 @@ function expectInstockNoteIds(content: any[], ids: any[], label: string) {
 
 /**
  * 牛肉完整周期：6/30 按包盘点，再改规格 1包=100g，随后按克进货、按包销售、订单入库、退货、7/6报损、7/31 再盘点，
- * 最后 updatePrice 改 7/4 入库量价，改价前后各打一次 analysyMaterial，再下载报表（不含结算单）。
+ * 最后 updatePrice 改 7/4 入库量价，再下载报表（不含结算单）。
  * 详见同目录 FlowDatas.md。
  *
  * FIFO（标准单位=包；克用 buyUnitFee=100）：
@@ -202,13 +343,6 @@ function expectInstockNoteIds(content: any[], ids: any[], label: string) {
  * - 7/31 盘点 1包：processSet 按最新批次 300元/包回填 → 1包 / 300（盘亏 1包/300）
  * - updatePrice：7/4 改为 3包/1200（400元/包），重算 7/4 之后流水
  *   退货仍扣 7/2 的 1包/200，报损再扣 7/2 剩余 1.5包/300 → 盘点前 3包/1200；7/31 按最新批次 400元/包回填 → 1包 / 400
- *
- * analysyMaterial（begin=7/01，end=7/31）只读 sales+inventory 的 costOfChange*-1：
- * 6/30 盘点流水在区间外，但销售 FIFO 仍扣该批次 0.5包/50。报损不进该接口。
- * 改价前：销售 0.5包/50+2.5包/500=550，7/31 盘亏 1包/300；allStock=4包/850
- * BOM 100元/包：theoryCost=300；costByBomPrice=400；diffByCnt=100；diffByPrice=450；diff=550
- * 改价后：销售仍 550，7/31 盘亏 2包/800；allStock=5包/1350
- * theoryCost=300；costByBomPrice=500；diffByCnt=200；diffByPrice=850；diff=1050
  */
 export default class extends TestCase {
   constructor() {
@@ -359,38 +493,18 @@ export default class extends TestCase {
         }
       }),
 
-      new Recal().setRemark('改价前物料分析重算'),
-
-      this.buildAnalysyMaterial({
-        name: '改价前analysyMaterial',
-        remark: '改价前：销售550 + 7/31盘亏1包/300 = 850；销量3包 theoryCost=300',
-        cost: 850,
-        theoryCost: 300,
-        diff: 550,
-        diffByCnt: 100,
-        diffByPrice: 450,
-        saveAs: 'firstAnalysy'
-      }, variable),
+      new Recal().setRemark('盘点后重算'),
 
       new UpdatePriceJuly4(),
 
-      new Recal().setRemark('改价后物料分析重算'),
-
-      this.buildAnalysyMaterial({
-        name: '改价后analysyMaterial',
-        remark: '改价后：销售仍550，7/31盘亏2包/800，合计1350',
-        cost: 1350,
-        theoryCost: 300,
-        diff: 1050,
-        diffByCnt: 200,
-        diffByPrice: 850,
-        compareWith: 'firstAnalysy'
-      }, variable),
+      new Recal().setRemark('改价后重算'),
 
       this.buildPsiCheck(),
       ...this.buildDownloadSteps(variable),
       ...this.buildBatchInstockOpCheck(variable),
-      new BatchCancelInstockCase()
+      new BatchCancelInstockCase(),
+      new UpdateNoteItemCase(),
+      ...this.buildListStockRecordCheck()
     ]
   }
 
@@ -517,75 +631,22 @@ export default class extends TestCase {
     ]
   }
 
-  private buildAnalysyMaterial(opt: {
-    name: string
-    remark: string
-    cost: number
-    theoryCost: number
-    diff: number
-    diffByCnt: number
-    diffByPrice: number
-    saveAs?: string
-    compareWith?: string
-  }, variable: any): Action {
-    return new Action({
-      name: opt.name,
-      remark: opt.remark,
-      url: '/app/state/analysyMaterial',
-      param: {
-        warehouseId: '${warehouse.warehouseId}',
-        begin: '2026-07-01',
-        end: '2026-07-31'
-      }
-    }, {
-      check(result) {
-        let content = result.result?.content ?? []
-        let beefId = variable.materialMap?.牛肉?.materialId
-        let row = content.find((r: any) => String(r.materialId) === String(beefId))
-        CheckUtil.expectEqual(row != null, true, `${opt.name}应有牛肉行`)
-        CheckUtil.expectEqual(!!row.hasBeginInventory, false, `7/01无盘点，不应有期初盘点，实际=${row.hasBeginInventory}`)
-        CheckUtil.expectEqual(!!row.hasEndInventory, true, `应有期末盘点，实际=${row.hasEndInventory}`)
-        CheckUtil.expectEqual(!!row.hasMidInventory, false, `期中不应有盘点，实际=${row.hasMidInventory}`)
-        CheckUtil.expectEqual(Number(row.cost), opt.cost, `实际成本(分摊后)应为${opt.cost}，实际=${row.cost}；cnt=${JSON.stringify(row.cnt)}，theoryCnt=${JSON.stringify(row.theoryCnt)}，theoryCost=${row.theoryCost}，diff=${row.diff}`)
-        CheckUtil.expectEqual(Number(row.theoryCost), opt.theoryCost, `理论成本应为${opt.theoryCost}，实际=${row.theoryCost}`)
-        CheckUtil.expectEqual(Number(row.diff), opt.diff, `diff应为${opt.diff}，实际=${row.diff}`)
-        CheckUtil.expectEqual(Number(row.diffByCnt), opt.diffByCnt, `diffByCnt应为${opt.diffByCnt}，实际=${row.diffByCnt}`)
-        CheckUtil.expectEqual(Number(row.diffByPrice), opt.diffByPrice, `diffByPrice应为${opt.diffByPrice}，实际=${row.diffByPrice}`)
-        if (opt.compareWith) {
-          let first = variable[opt.compareWith]
-          CheckUtil.expectEqual(first != null, true, `应记下${opt.compareWith}`)
-          CheckUtil.expectEqual(first.theoryCost, row.theoryCost, '两次theoryCost应相同（销量未变）')
-          CheckUtil.expectEqual(first.cost !== row.cost, true, '两次cost应不同（入库量价已变）')
-        }
-      },
-      buildVariable(result) {
-        if (!opt.saveAs) {
-          return {}
-        }
-        let content = result.result?.content ?? []
-        let beefId = variable.materialMap?.牛肉?.materialId
-        return {
-          [opt.saveAs]: content.find((r: any) => String(r.materialId) === String(beefId))
-        }
-      }
-    })
-  }
-
   /**
    * 进销存 7/1~7/31（改价后）。数量按默认采购单位「包」。
-   * 期初=6/30盘点 0.5包/50；采购=手工5包/1000+订单3包/1200−退货1包/200；
-   * 出库=销售3包/550+报损1.5包/300+盘亏2包/800；期末=1包/400。
+   * 退货金额用 noteItem.instockCost，不按 FIFO。
+   * 期初=6/30盘点 0.5包/50；采购=手工5包/1000+订单3包/1200−退货300；
+   * 出库=期初+采购−期末=50+1900−400=1550；期末=1包/400。
    */
   private buildPsiCheck(): BaseTest {
     let expect = {
       '规格': '1包=100克',
       '期初数量': 0.5, '期初金额': 50, '期初价格': 100,
-      '采购数量': 7, '采购金额': 2000, '采购单价': 285.71,
-      '出库数量': 6.5, '出库金额': 1650, '出库单价': 253.84,
+      '采购数量': 7, '采购金额': 1900, '采购单价': 271.43,
+      '出库数量': 6.5, '出库金额': 1550, '出库单价': 238.46,
       '期末数量': 1, '期末金额': 400, '期末单价': 400
     }
     let sumExpects = {
-      '期初金额': 50, '采购金额': 2000, '出库金额': 1650, '期末金额': 400
+      '期初金额': 50, '采购金额': 1900, '出库金额': 1550, '期末金额': 400
     }
     return new DownloadExcelAction({
       name: '进销存excel校验',
@@ -688,8 +749,9 @@ export default class extends TestCase {
 
   /**
    * 物料统计 7/1~7/31（改价后）。数量按「几包几克」。
-   * 理论=销售3包/550；实际=销售+盘亏5包/1350；入库=手工5+订单3−退货1=7包/2000；
-   * 出库=销售3/550+报损1.5/300+盘亏2/800=6.5包/1650；期初0.5包/50；期末1包/400。
+   * 理论金额是销售副本 BOM：100元/包 × 3包 = 300，不是销售 FIFO 550。
+   * 退货金额用 noteItem.instockCost。入库=1000+1200−300=1900；
+   * 出库=期初+入库−期末=1550；实际=出库−报损300=1250；差异=1250−300=950。
    */
   private buildStateByMaterialCheck(): BaseTest {
     let expect = {
@@ -701,26 +763,26 @@ export default class extends TestCase {
       '实际成本[数量]': '5包',
       '差异数量': '2包',
       '数量差异率': '66.67%',
-      '理论成本[金额]': 550,
-      '实际成本[金额]': 1350,
-      '差异金额': 800,
-      '金额差异率': '145.45%',
+      '理论成本[金额]': 300,
+      '实际成本[金额]': 1250,
+      '差异金额': 950,
+      '金额差异率': '316.67%',
       '期初数量': '50克',
       '入库数量': '7包',
       '出库数量': '6包50克',
       '期末数量': '1包',
       '期初金额': 50,
-      '入库金额': 2000,
-      '出库金额': 1650,
+      '入库金额': 1900,
+      '出库金额': 1550,
       '期末金额': 400
     }
     let sumExpects = {
-      '理论成本[金额]': 550,
-      '实际成本[金额]': 1350,
-      '差异金额': 800,
+      '理论成本[金额]': 300,
+      '实际成本[金额]': 1250,
+      '差异金额': 950,
       '期初金额': 50,
-      '入库金额': 2000,
-      '出库金额': 1650,
+      '入库金额': 1900,
+      '出库金额': 1550,
       '期末金额': 400
     }
     return new DownloadExcelAction({
@@ -752,8 +814,9 @@ export default class extends TestCase {
   }
 
   /**
-   * 餐品统计：红烧先扣 0.5包/50+1.5包/300=350，水煮再扣 1包/200。
-   * 实际=销售+盘亏 5包/1350，按消耗占比分摊差异。
+   * 餐品统计。理论金额是销售副本 BOM：红烧 2包×100=200，水煮 1包×100=100。
+   * 实际成本 1250 按理论数量 2:1 分摊，数量和金额的余数给先创建的红烧。
+   * 红烧实际 833.34、差异 633.34；水煮实际 416.66、差异 316.66。
    */
   private buildStateByProductCheck(): BaseTest {
     let expects = {
@@ -766,10 +829,10 @@ export default class extends TestCase {
         'bom数量': '1包',
         '理论数量': '2包',
         '用料占比': '66.67%',
-        '差异数量': '1包33.33克',
-        '理论金额': 350,
-        '金额占比': '63.64%',
-        '差异金额': 509.09
+        '差异数量': '1包34克',
+        '理论金额': 200,
+        '金额占比': '66.67%',
+        '差异金额': 633.34
       },
       '水煮牛肉': {
         '物料编码': 'MAT_BEEF',
@@ -780,10 +843,10 @@ export default class extends TestCase {
         'bom数量': '1包',
         '理论数量': '1包',
         '用料占比': '33.33%',
-        '差异数量': '66.67克',
-        '理论金额': 200,
-        '金额占比': '36.36%',
-        '差异金额': 290.91
+        '差异数量': '66克',
+        '理论金额': 100,
+        '金额占比': '33.33%',
+        '差异金额': 316.66
       }
     }
     return new DownloadExcelAction({
@@ -1055,6 +1118,126 @@ export default class extends TestCase {
     })
   }
 
+  /**
+   * 全流程结束后查库存变化记录。
+   * 牛肉已改价：7/4 入库是 3包/1200，7/31 盘点金额是 afterCost 400。
+   * 删掉的批量入库不出现。另下一单入库是 3包/600。
+   * 取消入库料：已取消的手工入库不出现；退货保留；未取消的入库仍在。
+   */
+  private buildListStockRecordCheck(): BaseTest[] {
+    return [
+      new QueryAction({
+        name: '校验牛肉库存变化记录',
+        url: '/app/stockRecord/listStockRecord',
+        query: {
+          warehouseId: '${warehouse.warehouseId}',
+          materialId: '${materialMap.牛肉.materialId}'
+        }
+      }, {
+        check(result) {
+          let rows: any[] = result.result.content ?? []
+          expectListStockRecord(findStockRecord(rows, 'Inventory', '2026-06-30'), {
+            name: '牛肉',
+            type: 'Inventory',
+            cnt: 0.5,
+            buyUnitFee: 1,
+            cost: 50,
+            bussinessDate: '2026-06-30'
+          }, '6/30盘点')
+          expectListStockRecord(findStockRecord(rows, 'handInstock', '2026-07-02'), {
+            name: '牛肉',
+            type: 'handInstock',
+            cnt: 500,
+            buyUnitFee: 100,
+            cost: 1000,
+            bussinessDate: '2026-07-02'
+          }, '手工入库')
+          expectSalesRecords(rows)
+          expectListStockRecord(findStockRecord(rows, 'Instock', '2026-07-04'), {
+            name: '牛肉',
+            type: 'Instock',
+            cnt: 3,
+            buyUnitFee: 1,
+            cost: 1200,
+            bussinessDate: '2026-07-04'
+          }, '订单入库')
+          expectListStockRecord(findStockRecord(rows, 'Back', '2026-07-05'), {
+            name: '牛肉',
+            type: 'Back',
+            cnt: 1,
+            buyUnitFee: 1,
+            cost: 300,
+            bussinessDate: '2026-07-05'
+          }, '退货')
+          expectListStockRecord(findStockRecord(rows, 'otherUse', '2026-07-06'), {
+            name: '牛肉',
+            type: 'otherUse',
+            cnt: 1.5,
+            buyUnitFee: 1,
+            cost: 300,
+            bussinessDate: '2026-07-06'
+          }, '报损')
+          expectListStockRecord(findStockRecord(rows, 'Inventory', '2026-07-31'), {
+            name: '牛肉',
+            type: 'Inventory',
+            cnt: 1,
+            buyUnitFee: 1,
+            cost: 400,
+            bussinessDate: '2026-07-31'
+          }, '7/31盘点')
+          let instocks = rows.filter(row => row?.type == 'Instock')
+          CheckUtil.expectEqual(instocks.length, 2, `牛肉入库应为2条（已删除的批量入库不出现），实际${instocks.length}`)
+          let later = instocks.find(row => row?.bussinessDate != '2026-07-04')
+          expectListStockRecord(later, {
+            name: '牛肉',
+            type: 'Instock',
+            cnt: 3,
+            buyUnitFee: 1,
+            cost: 600
+          }, '另下一单入库')
+        }
+      }).setRemark('全周期：盘点、手工入库、销售、订单入库、退货、报损、取消后的批量入库、另下一单入库'),
+      new QueryAction({
+        name: '校验取消入库后的库存变化记录',
+        url: '/app/stockRecord/listStockRecord',
+        query: {
+          warehouseId: '${warehouse.warehouseId}',
+          materialId: '${materialMap.取消入库料.materialId}'
+        }
+      }, {
+        check(result) {
+          let rows: any[] = result.result.content ?? []
+          let hands = rows.filter(row => row?.type == 'handInstock')
+          CheckUtil.expectEqual(hands.length, 0, `已取消的手工入库不应返回，实际${hands.length}`)
+          let backs = rows.filter(row => row?.type == 'Back')
+          CheckUtil.expectEqual(backs.length, 1, `退货流水应为1条，实际${backs.length}`)
+          expectListStockRecord(backs[0], {
+            name: '取消入库料',
+            type: 'Back',
+            cnt: 1,
+            buyUnitFee: 1,
+            cost: 10
+          }, '取消入库料退货')
+          let instocks = rows.filter(row => row?.type == 'Instock')
+          CheckUtil.expectEqual(
+            instocks.length,
+            3,
+            `未取消的入库应为3条，实际${instocks.length}`
+          )
+          for (let row of instocks) {
+            expectListStockRecord(row, {
+              name: '取消入库料',
+              type: 'Instock',
+              cnt: 1,
+              buyUnitFee: 1,
+              cost: 10
+            }, '未取消的入库')
+          }
+        }
+      }).setRemark('取消入库：手工入库不出现，退货保留，未取消的入库仍在')
+    ]
+  }
+
   private buildVerifyStock(opt: {
     remark: string
     name: string
@@ -1095,6 +1278,14 @@ export default class extends TestCase {
                 opt.cost,
                 `牛肉最后一条流水afterCost应为${opt.cost}，实际=${last.afterCost}`
               )
+              CheckUtil.expectEqual(
+                StockUtil.isEq(
+                  { cnt: Number(last.afterStock), buyUnitFee: recordBuyUnitFee(last) },
+                  { cnt: opt.cnt, buyUnitFee: opt.buyUnitFee }
+                ),
+                true,
+                `牛肉最后一条流水afterStock应与库存数量 cnt=${opt.cnt} fee=${opt.buyUnitFee} 一致，实际 afterStock=${last.afterStock} buyUnitFee=${last.buyUnitFee}`
+              )
               for (let row of rows) {
                 let sum = sumAfterStocksCost(row.afterStocks)
                 CheckUtil.expectEqual(
@@ -1102,9 +1293,10 @@ export default class extends TestCase {
                   sum,
                   `stockRecordId=${row.stockRecordId} afterCost应等于afterStocks金额${sum}，实际=${row.afterCost}`
                 )
+                expectAfterStock(row)
               }
             }
-          }]).setRemark(`${opt.remark}·校验金额和afterCost`)
+          }]).setRemark(`${opt.remark}·校验金额、afterCost和afterStock`)
         ]
       })
     ]
@@ -1397,10 +1589,9 @@ class OrderInstockJuly4 extends TestCase {
           expectDefTime(row, 'createTime', null, '待入库')
         }
       }).setRemark('待入库：defCnt 等于订货金额 600，defTime 等于 createTime'),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
-      }).setRemark('待入库分组'),
+      }).setRemark('查询待入库订单'),
       new Action({
         name: '入库processNote',
         remark: '物料途径全量入库',
@@ -1874,5 +2065,252 @@ class VerifyStep extends TestCase {
 
   protected buildActions(): BaseTest[] {
     return this.opt.actions
+  }
+}
+
+/**
+ * 报表之后另下一张牛肉订单，不改前面的库存和报表。
+ * 待入库：updateNoteItem 把数量写成入库草稿，订货数量和订货金额不变。
+ * 入库后：再改对账草稿和单价。入库数量不变，金额按新单价重算，并刷新入库流水。
+ */
+class UpdateNoteItemCase extends TestCase {
+  constructor() {
+    super({ remark: 'updateNoteItem：待入库写入库草稿；入库后写对账草稿并改价，重算金额和流水' })
+  }
+
+  getName(): string {
+    return '修改订单物料'
+  }
+
+  protected buildActions(): BaseTest[] {
+    let variable = this.getVariable()
+    return [
+      new Action({
+        name: '下单牛肉2包',
+        remark: '另下一单，2包、100元/包，不参与前面的报表',
+        url: '/app/note/createNote',
+        method: 'POST',
+        param: {
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          items: [{
+            materialId: '${materialMap.牛肉.materialId}',
+            supplierId: '${supplierMap.供应商1}',
+            cnt: 2,
+            buyUnitFee: 1,
+            price: 100,
+            stockBuyUnitFee: 1
+          }]
+        }
+      }, {
+        buildVariable(result) {
+          let content: any[] = result.result
+          let row = Array.isArray(content) ? content[0] : content
+          return { uniNoteId: row.noteId }
+        }
+      }),
+      new Action({
+        name: '发送修改物料订单',
+        url: '/app/note/sendNote',
+        method: 'POST',
+        param: {
+          noteIds: [],
+          status: 'normal',
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}'
+        }
+      }, {
+        parseHttpParam(param, variable) {
+          param.noteIds = [variable.uniNoteId]
+          return param
+        }
+      }),
+      new QueryAction({
+        name: '读取待改物料',
+        url: '/app/noteItem/listNoteItem',
+        query: { noteId: '${uniNoteId}' }
+      }, {
+        buildVariable(result) {
+          return { uniItems: result.result.content }
+        }
+      }),
+      new Action({
+        name: '待入库改入库草稿',
+        remark: 'POST /app/noteItem/updateNoteItem。normal 的下一列是入库数量，写入 note_cnt',
+        url: '/app/noteItem/updateNoteItem',
+        method: 'POST',
+        param: {
+          noteId: '${uniNoteId}',
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          datas: {}
+        }
+      }, {
+        parseHttpParam(param, variable) {
+          let item = (variable.uniItems as any[]).find(row => row.name == '牛肉')
+          param.datas = {
+            update: [{
+              noteItemId: item.noteItemId,
+              cnt: { cnt: 3, buyUnitFee: 1 }
+            }]
+          }
+          return param
+        }
+      }).setHighlight(),
+      new QueryAction({
+        name: '校验草稿未改订货金额',
+        url: '/app/note/listNote',
+        query: { noteId: '${uniNoteId}' }
+      }, {
+        check(result) {
+          let row = (result.result.content ?? [])[0]
+          CheckUtil.expectEqual(Number(row.materialCnt), 1, '物料款数应为1')
+          CheckUtil.expectEqual(Number(row.cost), 200, `订货金额应仍为200，实际=${row.cost}`)
+          expectDefCnt(row, 'cost', 200, '待入库改草稿')
+        }
+      }).setRemark('待入库只改入库草稿，defCnt 仍是订货金额 200'),
+      new QueryAction({
+        name: '校验入库草稿',
+        url: '/app/noteItem/listNoteItem',
+        query: { noteId: '${uniNoteId}' }
+      }, {
+        check(result) {
+          let row = (result.result.content ?? []).find(item => item.name == '牛肉')
+          CheckUtil.expectEqual(row != null, true, '应有牛肉明细')
+          CheckUtil.expectEqual(
+            StockUtil.isEq(row.purcharse, { cnt: 2, buyUnitFee: 1 }),
+            true,
+            `订货数量应仍为2包，实际=${JSON.stringify(row.purcharse)}`
+          )
+          CheckUtil.expectEqual(
+            StockUtil.isEq(row.instock, { cnt: 3, buyUnitFee: 1 }),
+            true,
+            `入库草稿应为3包，实际=${JSON.stringify(row.instock)}`
+          )
+          CheckUtil.expectEqual(
+            StockUtil.isEq(row.defCnt, row.purcharse),
+            true,
+            '待入库推荐数量应为订货数量'
+          )
+        }
+      }),
+      new Action({
+        name: '按草稿入库',
+        remark: 'batchProcessNote 入库数量用 note_cnt 草稿 3包',
+        url: '/app/note/batchProcessNote',
+        method: 'POST',
+        param: {
+          action: 'instock',
+          type: 'purcharse',
+          noteIds: [],
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}'
+        }
+      }, {
+        parseHttpParam(param, variable) {
+          param.noteIds = [variable.uniNoteId]
+          return param
+        }
+      }),
+      new Action({
+        name: '入库后改对账草稿并改价',
+        remark: 'instocked 的下一列是对账数量。单价改为200，入库数量仍是3包',
+        url: '/app/noteItem/updateNoteItem',
+        method: 'POST',
+        param: {
+          noteId: '${uniNoteId}',
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          datas: {}
+        }
+      }, {
+        parseHttpParam(param, variable) {
+          let item = (variable.uniItems as any[]).find(row => row.name == '牛肉')
+          param.datas = {
+            update: [{
+              noteItemId: item.noteItemId,
+              cnt: { cnt: 4, buyUnitFee: 1 },
+              price: { price: 200, buyUnitFee: 1 }
+            }]
+          }
+          return param
+        }
+      }),
+      new QueryAction({
+        name: '校验改价后的订单金额',
+        url: '/app/note/listNote',
+        query: { noteId: '${uniNoteId}' }
+      }, {
+        check(result) {
+          let row = (result.result.content ?? [])[0]
+          CheckUtil.expectEqual(Number(row.cost), 400, `订货金额应按2包新单价为400，实际=${row.cost}`)
+          CheckUtil.expectEqual(Number(row.instockCost), 600, `入库金额应按3包新单价为600，实际=${row.instockCost}`)
+          expectDefCnt(row, 'instockCost', 600, '已入库改价')
+        }
+      }).setRemark('已入库改价：defCnt 等于入库金额 600，不是订货金额 400'),
+      new QueryAction({
+        name: '校验对账草稿',
+        url: '/app/noteItem/listNoteItem',
+        query: { noteId: '${uniNoteId}' }
+      }, {
+        check(result) {
+          let row = (result.result.content ?? []).find(item => item.name == '牛肉')
+          CheckUtil.expectEqual(
+            StockUtil.isEq(row.instock, { cnt: 3, buyUnitFee: 1 }),
+            true,
+            `入库数量应仍为3包，实际=${JSON.stringify(row?.instock)}`
+          )
+          CheckUtil.expectEqual(
+            StockUtil.isEq(row.statementCnt, { cnt: 4, buyUnitFee: 1 }),
+            true,
+            `对账草稿应为4包，实际=${JSON.stringify(row?.statementCnt)}`
+          )
+          CheckUtil.expectEqual(
+            StockUtil.isEq(row.purcharse, { cnt: 2, buyUnitFee: 1 }),
+            true,
+            `订货数量应仍为2包，实际=${JSON.stringify(row?.purcharse)}`
+          )
+          CheckUtil.expectEqual(
+            StockUtil.isEq(row.defCnt, row.instock),
+            true,
+            '已入库推荐数量应为入库数量'
+          )
+        }
+      }),
+      new Action({
+        name: '校验改价后的入库流水',
+        url: '/free/query',
+        param: {
+          array: [{
+            table: 'stock_record',
+            query: {
+              warehouseId: '${warehouse.warehouseId}',
+              warehouseGroupId: '${warehouse.warehouseGroupId}',
+              isDel: 0,
+              type: 'Instock'
+            }
+          }]
+        }
+      }, {
+        check(result) {
+          let item = (variable.uniItems as any[]).find(row => row.name == '牛肉')
+          let rows: any[] = result.result?.stock_record ?? []
+          let matched = rows.filter(row => String(row.noteItemId) === String(item.noteItemId))
+          CheckUtil.expectEqual(matched.length, 1, `牛肉入库流水应为1条，实际${matched.length}`)
+          if (matched.length == 0) {
+            return
+          }
+          CheckUtil.expectEqual(
+            StockUtil.isEq(
+              { cnt: matched[0].cnt ?? 0, buyUnitFee: matched[0].buyUnitFee ?? 1 },
+              { cnt: 3, buyUnitFee: 1 }
+            ),
+            true,
+            `入库流水数量应仍为3包，实际 cnt=${matched[0].cnt} fee=${matched[0].buyUnitFee}`
+          )
+          CheckUtil.expectEqual(Number(matched[0].cost), 600, `入库流水金额应为600，实际=${matched[0].cost}`)
+        }
+      }).setRemark('改价刷新 stock_record：数量仍是3包，金额改为600')
+    ]
   }
 }

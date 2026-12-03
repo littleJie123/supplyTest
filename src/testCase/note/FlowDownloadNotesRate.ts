@@ -1,7 +1,7 @@
 import { BaseTest, CheckUtil, DownloadExcelAction, TestCase } from "testflow";
 import PreTest from "../PreTest";
 import Action from "../../action/Action";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import SaveShareData from "../../action/shareData/SaveShareData";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
 
@@ -38,17 +38,16 @@ export default class extends TestCase {
       new PreTest().setRemark('初始化餐厅、供应商、物料'),
       new PrepRatedNote(),
       new PrepUnratedNote(),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 2
-      }).setRemark('当日分组应有2单'),
+      new ListNote({
+        status: 'normal',
+        len: 2
+      }).setRemark('当日应有2单'),
       new SaveShareData({
         data: {
           group: {
             groupType: 'NoteDay',
             status: 'normal',
-            sysAddTime: '${noteGroup.day}'
+            sysAddTime: '${noteDay}'
           },
           warehouseId: '${warehouse.warehouseId}',
           warehouseGroupId: '${warehouse.warehouseGroupId}'

@@ -6,7 +6,7 @@ import CheckStock from "../../action/CheckStock";
 import CheckArray from "../../action/CheckArray";
 import AddMaterial from "../../action/material/AddMaterial";
 import ListMaterial from "../../action/material/ListMaterial";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import QueryAction from "../../action/QueryAction";
 
 /**
@@ -497,10 +497,9 @@ class OrderInstockJune1 extends TestCase {
         }
       }),
 
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'normal'
-      }).setRemark('查询订单分组，供入库使用'),
+      }).setRemark('查询待入库订单'),
 
       new Action({
         name: '入库processNote',

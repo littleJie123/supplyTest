@@ -61,30 +61,27 @@ export default class extends TestCase {
     }))
 
     ret.push(new Action({
-      name: '校验cost、noBom和salesRecordBom',
+      name: '校验cost、noBom、salesRecordBom和销售流水关联',
       url: '/free/query',
-      param: {
-        array: [
-          {
-            table: 'salesRecord',
-            query: {
-              warehouseId: '${warehouse.warehouseId}',
-              warehouseGroupId: '${warehouse.warehouseGroupId}',
-              isDel: 0
-            }
-          },
-          {
-            table: 'salesRecordBom',
-            query: {
-              warehouseGroupId: '${warehouse.warehouseGroupId}',
-              isDel: 0
-            }
-          }
-        ]
-      }
+      param: uploadStockPackParam()
     }, {
       check(result) {
-        expectSalesCost(result.result?.salesRecord ?? [], result.result?.salesRecordBom ?? [], '上传销售记录')
+        let body = result.result ?? {}
+        let records: any[] = body.salesRecord ?? []
+        expectSalesCost(records, body.salesRecordBom ?? [], '上传销售记录')
+        for (let row of records) {
+          if (Number(row.noBom) === 1) {
+            continue
+          }
+          expectLinkedStock(
+            row.salesRecordId,
+            row.cnt,
+            body.salesRecordBom,
+            body.salesStock,
+            body.stockRecord,
+            '上传销售记录'
+          )
+        }
       }
     }).setHighlight())
 
@@ -340,6 +337,44 @@ function warehouseParam(): any {
   }
 }
 
+/** 上传后校验销售流水关联，不依赖后续步骤的 updateProductId */
+function uploadStockPackParam(): any {
+  return {
+    array: [
+      {
+        table: 'salesRecord',
+        query: {
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          isDel: 0
+        }
+      },
+      {
+        table: 'salesRecordBom',
+        query: {
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          isDel: 0
+        }
+      },
+      {
+        table: 'salesStock',
+        query: {
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          isDel: 0
+        }
+      },
+      {
+        table: 'stockRecord',
+        query: {
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          isDel: 0
+        }
+      }
+    ]
+  }
+}
+
 function salesPackParam(): any {
   return {
     array: [
@@ -403,6 +438,10 @@ function copiesOf(copies: any[], salesRecordId: any): any[] {
   return (copies ?? []).filter(row => Number(row.salesRecordId) == Number(salesRecordId))
 }
 
+/**
+ * 销售流水应与 salesRecordBom 一一对应：
+ * noteItemType=salesRecordBom，noteItemId=salesRecordBomId；数量=副本用量×销量取负。
+ */
 function expectLinkedStock(salesRecordId: any, salesCnt: any, copies: any[], salesStocks: any[], stockRecords: any[], label: string) {
   let idSet: { [id: number]: boolean } = {}
   for (let link of salesStocks ?? []) {
@@ -414,8 +453,19 @@ function expectLinkedStock(salesRecordId: any, salesCnt: any, copies: any[], sal
   let rows = copiesOf(copies, salesRecordId)
   CheckUtil.expectEqual(stocks.length, rows.length, `${label} 库存流水条数应等于BOM物料数，实际=${stocks.length}，副本=${rows.length}`)
   for (let copy of rows) {
-    let stock = stocks.find(row => Number(row.materialId) == Number(copy.materialId))
-    CheckUtil.expectEqual(stock != null, true, `${label} 应有物料 ${copy.materialId} 的库存流水`)
+    let bomId = Number(copy.salesRecordBomId)
+    let stock = stocks.find(row => Number(row.noteItemId) == bomId)
+    CheckUtil.expectEqual(stock != null, true, `${label} 应有 salesRecordBomId=${bomId} 的库存流水`)
+    CheckUtil.expectEqual(
+      stock.noteItemType,
+      'salesRecordBom',
+      `${label} noteItemType应为salesRecordBom，salesRecordBomId=${bomId}，实际=${stock.noteItemType}`
+    )
+    CheckUtil.expectEqual(
+      Number(stock.materialId),
+      Number(copy.materialId),
+      `${label} 流水物料应与副本一致，salesRecordBomId=${bomId}`
+    )
     expectStockCnt(stock, {
       cnt: Number(copy.cnt ?? 0) * Number(salesCnt) * -1,
       buyUnitFee: copy.buyUnitFee

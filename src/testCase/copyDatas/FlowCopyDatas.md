@@ -13,7 +13,7 @@
 3. 注册目标仓库「复制目标仓」（`AddWarehouse`，`variableType=warehouse2`），得到**新的** `warehouseGroupId`。
 4. 保存用户 token；生成本次复制的 `copyNo`。
 5. 管理员登录。
-6. 请求 `/admin/copyDatas/getCopyTables`，校验返回表列表为：category、material、supplier、supplierMaterial、stall、stallMaterial、otherType、otherUse、otherItem、product、bom、salesRecord、note、noteItem、inventory、stock、stockRecord。
+6. 请求 `/admin/copyDatas/getCopyTables`，校验返回表列表为：category、material、supplier、supplierMaterial、stall、stallMaterial、otherType、otherUse、otherItem、product、bom、salesRecord、salesRecordBom、note、noteItem、inventory、stock、stockRecord。
 7. 同步全局单位/规格（`copyDatas.copyNo` 为 `srcEnv`，本用例与当前环境相同）：
    1. `submitCopyDatas(units)` → `/free/copyDatas/insertUnitsCopyDatas`（已有映射跳过，否则 `getByNames` 查/建）。
    2. `submitCopyDatas(buyUnit)` → `/free/copyDatas/insertBuyUnitDatas`（先按 units 映射换 `unitsIds`，再 `getByUnitsIdsAndFees`）。
@@ -41,4 +41,5 @@
 - `insertCopyDatas` 必须带 `srcEnv`。`stockUnitsId` 存的是 unitsId，跨环境时按 `tableName=units` 查 copyDatas。
 - 校验前要切回用户 token 并 `changeWarehouse` 到目标仓，list 入参显式带 `warehouse2` 的 id。
 - `stockRecord.noteItemId` 不能按字段名推断表：`inventory`→盘点、`noteItem`→订单明细、`other_item`→其他消耗明细、`product`→餐品。
+- `salesRecordBom` 没有 `warehouseId`。查询时按源仓库的销售记录过滤，不复制同品牌其他餐厅的副本。`materialId`、`productId`、`salesRecordId` 按 copy_datas 换新主键。
 - 每个 TestCase / Action 都有 `remark`。源仓造数、同步全局表、同步业务表、list 校验都是嵌套 TestCase；只有 1 个 Action 的步骤不包 TestCase。

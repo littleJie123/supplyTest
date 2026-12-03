@@ -1,7 +1,7 @@
 import { ArrayUtil, BaseTest, CheckUtil, TestCase } from "testflow";
 import PreTest from "../PreTest";
 import CreateNote3M from "../../action/note/CreateNote3M";
-import ListNoteGroup from "../../action/note/ListNoteGroup";
+import ListNote from "../../action/note/ListNote";
 import BatchProcessNote from "../../action/note/BatchProcessNote";
 import QueryAction from "../../action/QueryAction";
 import UpdateCntAndPrice from "../../action/note/UpdateCntAndPrice";
@@ -81,19 +81,16 @@ export default class extends TestCase {
       }),
       ...this.buildSupplierLink('${noteId}'),
       new ChangeWarehouse(),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
-        len: 1,
-        noteCnt: 2
+      new ListNote({
+        status: 'normal',
+        len: 2
       }),
       new BatchProcessNote({
         action: 'instock'
       }),
-      new ListNoteGroup({
-        groupType: 'NoteDay',
+      new ListNote({
         status: 'instocked',
-        len: 1,
-        noteCnt: 2
+        len: 2
       }),
       new QueryAction({
         name: '记录链接单',
