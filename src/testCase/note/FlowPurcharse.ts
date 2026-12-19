@@ -75,12 +75,12 @@ export default class extends TestCase {
 
       this.listFastNote({
         name: '快捷订货列表-牛肉',
-        remark: '快捷订货列表有订货数量，供应商仍是默认供应商2，不读暂存',
+        remark: '快捷订货列表同样读暂存：供应商1、价15',
         check(rows) {
           let beef = findMaterial(rows, variable, '牛肉');
           expectCnt(beef.purcharse, 10, 1, '牛肉订货数量');
-          expectSupplier(beef, variable, '供应商2');
-          expectPrice(beef.supplierMaterial, 10, 1, '牛肉默认价');
+          expectSupplier(beef, variable, '供应商1');
+          expectPrice(beef.supplierMaterial, 15, 1, '牛肉暂存价');
         }
       }),
 
@@ -277,6 +277,18 @@ export default class extends TestCase {
           1,
           '猪肉订单价格'
         );
+      }),
+
+      this.sch({
+        name: '订货清单-改订单后同步暂存',
+        remark: 'updatePurcharse 后猪肉暂存同步为 5，金额 40；鸡蛋白菜不变。总金额 40+27+60=127',
+        check(result) {
+          expectCnt(findSch(result, variable, '猪肉').stock, 5, 1, '猪肉暂存数量');
+          expectPrice(findSch(result, variable, '猪肉').supplierMaterial, 8, 1, '猪肉暂存价');
+          expectCnt(findSch(result, variable, '鸡蛋').stock, 3, 1, '鸡蛋订货数量');
+          expectCnt(findSch(result, variable, '白菜').stock, 2, 1, '白菜订货数量');
+          CheckUtil.expectEqual(Number(result?.result?.money), 127, `money 应为 127，实际=${result?.result?.money}`);
+        }
       }),
 
       new Action({
@@ -613,7 +625,7 @@ export default class extends TestCase {
   private updatePurcharse(): BaseTest {
     return new Action({
       name: '修改订单订货数量',
-      remark: '订单仍是 init。猪肉数量 4 改成 5，金额变为 40。改的是 note_item，不是暂存',
+      remark: '订单仍是 init。猪肉数量 4 改成 5，金额变为 40。同步更新仍存在的订货暂存',
       url: '/app/noteItem/updatePurcharse',
       method: 'post',
       param: {

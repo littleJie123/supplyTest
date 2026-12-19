@@ -340,8 +340,15 @@ export default class extends TestCase {
             { cost: 300 },
             { cost: 600 }
           ])
+          for (let row of content) {
+            CheckUtil.expectEqual(
+              String(row.title),
+              `${row.noteId}(手)`,
+              `手工单title应为\${noteId}(手)，title=${row.title}，noteId=${row.noteId}`
+            );
+          }
         }
-      }),
+      }).setRemark('手动入库单 title = ${noteId}(手)'),
 
       // beginUpdateTime / endUpdateTime：按状态取时间
       // normal→createTime，instocked→instockTime，statement→statementTime
@@ -593,6 +600,7 @@ export default class extends TestCase {
       }),
 
       ...this.buildUpdateNoteItem(),
+      ...this.buildBackTitle(),
       new BatchCancelInstockCase()
 
     ]
@@ -959,6 +967,74 @@ export default class extends TestCase {
           CheckUtil.expectEqual(Number(matched[0].cost), 60, '入库流水金额');
         }
       })
+    ];
+  }
+
+  /**
+   * 对已入库狗肉订单退货，校验退货单 title = ${noteId}(退)
+   */
+  private buildBackTitle(): BaseTest[] {
+    let variable = this.getVariable();
+    return [
+      new QueryAction({
+        name: '读取可退货狗肉',
+        url: '/app/noteItem/listNoteItem',
+        query: {
+          noteId: '${editNoteId}'
+        }
+      }, {
+        buildVariable(result) {
+          return {
+            backSrcItems: result.result.content
+          };
+        }
+      }),
+      new Action({
+        name: '退货狗肉1',
+        url: '/app/noteBack/createNoteBack',
+        method: 'POST',
+        param: {
+          warehouseId: '${warehouse.warehouseId}',
+          warehouseGroupId: '${warehouse.warehouseGroupId}',
+          items: []
+        }
+      }, {
+        parseHttpParam(param, variable) {
+          let row = (variable.backSrcItems as any[]).find(item => item.name == '狗肉');
+          param.items = [{
+            noteItemId: row.noteItemId,
+            stockUnitsId: row.stockUnitsId,
+            cnt: 1,
+            buyUnitFee: row.buyUnitFee ?? 1,
+            price: row.price,
+            supplierId: row.supplierId,
+            materialId: row.materialId,
+            stockBuyUnitFee: row.stockBuyUnitFee ?? 1
+          }];
+          return param;
+        }
+      }),
+      new QueryAction({
+        name: '校验退货单title',
+        url: '/app/note/listNote',
+        query: {
+          status: 'instocked',
+          type: 'back'
+        }
+      }, {
+        check(result) {
+          let content: any[] = result.result.content ?? [];
+          let row = content.find(item => Number(item.parenNoteId) == Number(variable.editNoteId))
+            ?? content[0];
+          CheckUtil.expectEqual(row != null, true, '应查到退货单');
+          CheckUtil.expectEqual(row.type, 'back', '退货单类型');
+          CheckUtil.expectEqual(
+            String(row.title),
+            `${row.noteId}(退)`,
+            `退货单title应为\${noteId}(退)，title=${row?.title}，noteId=${row?.noteId}`
+          );
+        }
+      }).setRemark('退货单 title = ${noteId}(退)')
     ];
   }
 

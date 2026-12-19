@@ -678,7 +678,8 @@ class VerifyByListApi extends TestCase {
           };
         }
       }),
-      new CheckStockRecordNoteItemId()
+      new CheckStockRecordNoteItemId(),
+      new CheckStockJsonFks()
     ];
   }
 }
@@ -694,7 +695,7 @@ function expectStockRecordNoteItemId(content: any[], noteItemType: string, expec
 /** 按 noteItemType 核对 stockRecord.noteItemId 已换成目标仓主键 */
 class CheckStockRecordNoteItemId extends TestCase {
   constructor() {
-    super({ remark: 'listStockRecord4Inventory：noteItemId 分别等于目标仓 inventory/noteItem/otherItem/product 主键' });
+    super({ remark: 'listStockRecord4Inventory：noteItemId 分别等于目标仓 inventory/noteItem/otherItem/salesRecordBom 主键' });
   }
 
   getName(): string {
@@ -717,6 +718,13 @@ class CheckStockRecordNoteItemId extends TestCase {
               warehouseGroupId: '${warehouse2.warehouseGroupId}',
               isDel: 0
             }
+          }, {
+            table: 'salesRecordBom',
+            query: {
+              productId: '${targetProduct.红烧牛肉}',
+              materialId: '${targetMaterial.牛肉}',
+              isDel: 0
+            }
           }]
         }
       }, {
@@ -728,8 +736,11 @@ class CheckStockRecordNoteItemId extends TestCase {
           let list: any[] = result.result.inventory ?? [];
           let beefId = variable.targetMaterial?.牛肉;
           let inv = list.find((row: any) => String(row.materialId) === String(beefId)) ?? list[0];
+          let boms: any[] = result.result.salesRecordBom ?? [];
+          CheckUtil.expectEqual(boms.length >= 1, true, '目标仓应有红烧牛肉的销售BOM副本');
           return {
-            targetInventoryId: inv?.inventoryId
+            targetInventoryId: inv?.inventoryId,
+            targetSalesRecordBomId: boms[0]?.salesRecordBomId
           };
         }
       }),
@@ -748,9 +759,187 @@ class CheckStockRecordNoteItemId extends TestCase {
           expectStockRecordNoteItemId(content, 'inventory', variable.targetInventoryId, 'inventory 的 noteItemId 应为目标盘点主键');
           expectStockRecordNoteItemId(content, 'noteItem', variable.targetNoteItemId, 'noteItem 的 noteItemId 应为目标订单明细主键');
           expectStockRecordNoteItemId(content, 'other_item', variable.targetOtherItemId, 'other_item 的 noteItemId 应为目标其他消耗明细主键');
-          expectStockRecordNoteItemId(content, 'product', variable.targetProduct?.红烧牛肉, 'product 的 noteItemId 应为目标餐品主键');
+          expectStockRecordNoteItemId(content, 'salesRecordBom', variable.targetSalesRecordBomId, 'salesRecordBom 的 noteItemId 应为目标销售BOM主键');
         }
       })
     ];
+  }
+}
+
+/** 核对 stock.stocks、stockRecord.changeCnt、afterStocks 里的 noteItemId、supplierId */
+class CheckStockJsonFks extends TestCase {
+  constructor() {
+    super({ remark: 'free/query 核对三个 JSON 的 noteItemId、supplierId 已换成目标仓主键' });
+  }
+
+  getName(): string {
+    return '校验库存JSON外键';
+  }
+
+  protected buildActions(): BaseTest[] {
+    const variable = this.getVariable();
+    return [
+      new Action({
+        name: '查询目标仓库存JSON',
+        remark: '核对 stock.stocks、stockRecord.changeCnt、afterStocks',
+        url: '/free/query',
+        param: {
+          warehouseGroupId: '${warehouse2.warehouseGroupId}',
+          array: [
+            {
+              table: 'stock',
+              query: {
+                warehouseId: '${warehouse2.warehouseId}',
+                warehouseGroupId: '${warehouse2.warehouseGroupId}',
+                materialId: '${targetMaterial.牛肉}',
+                isDel: 0
+              }
+            },
+            {
+              table: 'stockRecord',
+              query: {
+                warehouseId: '${warehouse2.warehouseId}',
+                warehouseGroupId: '${warehouse2.warehouseGroupId}',
+                materialId: '${targetMaterial.牛肉}',
+                isDel: 0
+              }
+            },
+            {
+              table: 'noteItem',
+              query: {
+                warehouseId: '${warehouse2.warehouseId}',
+                warehouseGroupId: '${warehouse2.warehouseGroupId}',
+                materialId: '${targetMaterial.牛肉}',
+                isDel: 0
+              }
+            },
+            {
+              table: 'inventory',
+              query: {
+                warehouseId: '${warehouse2.warehouseId}',
+                warehouseGroupId: '${warehouse2.warehouseGroupId}',
+                materialId: '${targetMaterial.牛肉}',
+                isDel: 0
+              }
+            },
+            {
+              table: 'otherItem',
+              query: {
+                warehouseId: '${warehouse2.warehouseId}',
+                warehouseGroupId: '${warehouse2.warehouseGroupId}',
+                materialId: '${targetMaterial.牛肉}',
+                isDel: 0
+              }
+            },
+            {
+              table: 'salesRecordBom',
+              query: {
+                productId: '${targetProduct.红烧牛肉}',
+                materialId: '${targetMaterial.牛肉}',
+                isDel: 0
+              }
+            }
+          ]
+        }
+      }, {
+        check(result) {
+          let supplierIds = new Set<string>(
+            Object.keys(variable.targetSupplier ?? {}).map(name => String(variable.targetSupplier[name]))
+          );
+          let allowed: { [type: string]: Set<string> } = {
+            noteItem: toIdSet(result.result.noteItem, 'noteItemId'),
+            inventory: toIdSet(result.result.inventory, 'inventoryId'),
+            other_item: toIdSet(result.result.otherItem, 'otherItemId'),
+            product: new Set([String(variable.targetProduct?.红烧牛肉)]),
+            salesRecordBom: toIdSet(result.result.salesRecordBom, 'salesRecordBomId')
+          };
+          let stocks: any[] = result.result.stock ?? [];
+          let records: any[] = result.result.stockRecord ?? [];
+          CheckUtil.expectEqual(stocks.length >= 1, true, '目标仓应有牛肉库存');
+          CheckUtil.expectEqual(records.length >= 1, true, '目标仓应有牛肉库存流水');
+          let stockHit = 0;
+          let changeHit = 0;
+          let afterHit = 0;
+          let supplierHit = 0;
+          for (let stock of stocks) {
+            let array = parseStockJson(stock.stocks);
+            stockHit += array.filter(row => Number(row?.noteItemId ?? 0) !== 0).length;
+            supplierHit += countSupplier(array, supplierIds);
+            expectJsonBatches('stock.stocks', array, allowed, supplierIds);
+          }
+          for (let record of records) {
+            let change = parseStockJson(record.changeCnt);
+            let after = parseStockJson(record.afterStocks);
+            changeHit += change.filter(row => Number(row?.noteItemId ?? 0) !== 0).length;
+            afterHit += after.filter(row => Number(row?.noteItemId ?? 0) !== 0).length;
+            supplierHit += countSupplier(change, supplierIds);
+            supplierHit += countSupplier(after, supplierIds);
+            expectJsonBatches(`stockRecord.changeCnt#${record.stockRecordId}`, change, allowed, supplierIds);
+            expectJsonBatches(`stockRecord.afterStocks#${record.stockRecordId}`, after, allowed, supplierIds);
+          }
+          CheckUtil.expectEqual(stockHit >= 1, true, 'stock.stocks 应有已转换的 noteItemId');
+          CheckUtil.expectEqual(changeHit >= 1, true, 'stockRecord.changeCnt 应有已转换的 noteItemId');
+          CheckUtil.expectEqual(afterHit >= 1, true, 'stockRecord.afterStocks 应有已转换的 noteItemId');
+          CheckUtil.expectEqual(supplierHit >= 1, true, 'JSON 中应有已转换的 supplierId');
+        }
+      })
+    ];
+  }
+}
+
+function toIdSet(list: any[], col: string): Set<string> {
+  let set = new Set<string>();
+  for (let row of list ?? []) {
+    if (row?.[col] != null && Number(row[col]) !== 0) {
+      set.add(String(row[col]));
+    }
+  }
+  return set;
+}
+
+function parseStockJson(raw: any): any[] {
+  if (raw == null || raw === '' || raw === 'null') {
+    return [];
+  }
+  let json = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  return json?.array ?? [];
+}
+
+function countSupplier(array: any[], supplierIds: Set<string>): number {
+  let n = 0;
+  for (let row of array) {
+    let supplierId = Number(row?.supplierId ?? 0);
+    if (supplierId !== 0 && supplierIds.has(String(supplierId))) {
+      n++;
+    }
+  }
+  return n;
+}
+
+function expectJsonBatches(
+  label: string,
+  array: any[],
+  allowed: { [type: string]: Set<string> },
+  supplierIds: Set<string>
+) {
+  for (let row of array) {
+    let noteItemId = Number(row?.noteItemId ?? 0);
+    if (noteItemId !== 0) {
+      let set = allowed[row.noteItemType];
+      CheckUtil.expectEqual(set != null, true, `${label} 未知noteItemType=${row.noteItemType}`);
+      CheckUtil.expectEqual(
+        set.has(String(noteItemId)),
+        true,
+        `${label} noteItemId=${noteItemId} 不是目标仓${row.noteItemType}主键`
+      );
+    }
+    let supplierId = Number(row?.supplierId ?? 0);
+    if (supplierId !== 0) {
+      CheckUtil.expectEqual(
+        supplierIds.has(String(supplierId)),
+        true,
+        `${label} supplierId=${supplierId} 不是目标仓供应商`
+      );
+    }
   }
 }

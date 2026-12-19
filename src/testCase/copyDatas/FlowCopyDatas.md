@@ -32,7 +32,8 @@
    - `listOtherType`：有报损
    - `listOtherUse`：至少 1 条
    - `listOtherItem`：牛肉消耗数量 1
-   - `listStockRecord4Inventory`：`noteItemId` 按 `noteItemType` 分别等于目标仓 inventory / noteItem / otherItem / product 主键
+   - `listStockRecord4Inventory`：`noteItemId` 按 `noteItemType` 分别等于目标仓 inventory / noteItem / otherItem / salesRecordBom 主键。销售扣库存记 `salesRecordBom`，不再产生 `noteItemType=product`
+   - `free/query` 核对 `stock.stocks`、`stockRecord.changeCnt`、`stockRecord.afterStocks`：JSON 里非 0 的 `noteItemId` 按 `noteItemType` 等于目标仓对应主键，非 0 的 `supplierId` 等于目标仓供应商
 
 # 注意点
 - 目标必须是**新品牌**（新 `warehouseGroupId`）。同一品牌下复制会把 category/material 再插一遍，名称可能冲突。
@@ -40,6 +41,6 @@
 - 复制：`getCopyTables`、`submitCopyDatas` 走运营平台（当前环境查询）；`insertUnitsCopyDatas` / `insertBuyUnitDatas` / `insertCopyDatas` 打目标环境。`getCopyTables` 不含 units、buyUnit，这两张全局表单独先同步。
 - `insertCopyDatas` 必须带 `srcEnv`。`stockUnitsId` 存的是 unitsId，跨环境时按 `tableName=units` 查 copyDatas。
 - 校验前要切回用户 token 并 `changeWarehouse` 到目标仓，list 入参显式带 `warehouse2` 的 id。
-- `stockRecord.noteItemId` 不能按字段名推断表：`inventory`→盘点、`noteItem`→订单明细、`other_item`→其他消耗明细、`product`→餐品。
+- `stockRecord.noteItemId` 不能按字段名推断表：`inventory`→盘点、`noteItem`→订单明细、`other_item`→其他消耗明细、`salesRecordBom`→销售BOM副本。销售扣库存不再写 `product`。
 - `salesRecordBom` 没有 `warehouseId`。查询时按源仓库的销售记录过滤，不复制同品牌其他餐厅的副本。`materialId`、`productId`、`salesRecordId` 按 copy_datas 换新主键。
 - 每个 TestCase / Action 都有 `remark`。源仓造数、同步全局表、同步业务表、list 校验都是嵌套 TestCase；只有 1 个 Action 的步骤不包 TestCase。

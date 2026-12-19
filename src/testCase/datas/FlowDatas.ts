@@ -704,8 +704,8 @@ export default class extends TestCase {
           let content: any[] = result.result.content ?? []
           content = content.filter(row => row.origin == 'hand')
           CheckUtil.expectEqual(content.length, 1, `手工单应有1张，实际${content.length}`)
-          CheckUtil.expectEqual(String(content[0].title), String(content[0].noteId),
-            `手工单title应等于订单号，title=${content[0].title}，noteId=${content[0].noteId}`)
+          CheckUtil.expectEqual(String(content[0].title), `${content[0].noteId}(手)`,
+            `手工单title应为\${noteId}(手)，title=${content[0].title}，noteId=${content[0].noteId}`)
           CheckUtil.expectEqual(String(variable.note?.title), String(variable.note?.noteId),
             `7/4订单title应等于订单号，title=${variable.note?.title}，noteId=${variable.note?.noteId}`)
         },
@@ -716,7 +716,7 @@ export default class extends TestCase {
             handTitle: String(row.title)
           }
         }
-      }).setRemark('手工单、7/4订单的 title 都等于自身 noteId'),
+      }).setRemark('手工单 title=${noteId}(手)，7/4订单 title=noteId'),
 
       new StatementJulyNotes(),
 
@@ -935,7 +935,7 @@ export default class extends TestCase {
   }
 
   /**
-   * 按供应商导订单。三张都已结算，title=各自 noteId。
+   * 按供应商导订单。三张都已结算；手工单 title=${noteId}(手)，退货单 title=${noteId}(退)，普通单 title=noteId。
    * 手工 5包/1000；7/4 订货仍2包、入库3包/1200、订货金额800；退货1包按下单价300取负。
    * 结算金额等于入库金额：1000 + 1200 − 300 = 1900。
    */
@@ -955,9 +955,9 @@ export default class extends TestCase {
         let handTitle = String(variable.handTitle)
         let orderTitle = String(variable.note.title)
         let backTitle = String(variable.backTitle)
-        CheckUtil.expectEqual(handTitle, String(variable.handNoteId), '手工单title应等于noteId')
+        CheckUtil.expectEqual(handTitle, `${variable.handNoteId}(手)`, '手工单title应为${noteId}(手)')
         CheckUtil.expectEqual(orderTitle, String(variable.note.noteId), '7/4订单title应等于noteId')
-        CheckUtil.expectEqual(backTitle, String(variable.backNoteId), '退货单title应等于noteId')
+        CheckUtil.expectEqual(backTitle, `${variable.backNoteId}(退)`, '退货单title应为${noteId}(退)')
 
         let sumRows = sheets['供应商列表']
         CheckUtil.expectEqual(sumRows != null, true, `缺少 sheet「供应商列表」，实际=${Object.keys(sheets ?? {}).join(',')}`)
@@ -1068,6 +1068,7 @@ export default class extends TestCase {
         noteId: '${handNoteId}',
         titleKey: 'handTitle',
         idKey: 'handNoteId',
+        titleSuffix: '(手)',
         cost: 1000,
         instockCost: 1000
       },
@@ -1076,6 +1077,7 @@ export default class extends TestCase {
         noteId: '${note.noteId}',
         titleKey: 'note.title',
         idKey: 'note.noteId',
+        titleSuffix: '',
         cost: 800,
         instockCost: 1200
       },
@@ -1084,6 +1086,7 @@ export default class extends TestCase {
         noteId: '${backNoteId}',
         titleKey: 'backTitle',
         idKey: 'backNoteId',
+        titleSuffix: '(退)',
         cost: 300,
         instockCost: 300
       }
@@ -1101,7 +1104,8 @@ export default class extends TestCase {
       check(sheets: any) {
         let title = String(readVar(variable, opt.titleKey))
         let noteId = String(readVar(variable, opt.idKey))
-        CheckUtil.expectEqual(title, noteId, `${opt.name} title应等于noteId，title=${title}，noteId=${noteId}`)
+        let expectTitle = `${noteId}${opt.titleSuffix}`
+        CheckUtil.expectEqual(title, expectTitle, `${opt.name} title应为${expectTitle}，title=${title}，noteId=${noteId}`)
         CheckUtil.expectEqual(sheets[title] != null, true, `${opt.name}缺少以订单号命名的sheet，实际=${Object.keys(sheets ?? {}).join(',')}`)
         let rows = sheets['订单一览']
         CheckUtil.expectEqual(rows != null, true, `${opt.name}缺少订单一览`)
@@ -1846,7 +1850,7 @@ class BackJuly5 extends TestCase {
         check(result) {
           let row = result.result.content?.[0]
           CheckUtil.expectEqual(row != null, true, '应查到退货单')
-          CheckUtil.expectEqual(String(row.title), String(row.noteId), `退货单title应等于订单号，title=${row?.title}，noteId=${row?.noteId}`)
+          CheckUtil.expectEqual(String(row.title), `${row.noteId}(退)`, `退货单title应为\${noteId}(退)，title=${row?.title}，noteId=${row?.noteId}`)
           expectDefTime(row, 'instockTime', null, '退货单创建')
         },
         buildVariable(result) {
@@ -1856,7 +1860,7 @@ class BackJuly5 extends TestCase {
             backTitle: String(row.title)
           }
         }
-      }).setRemark('取退货单 noteId，title 应等于订单号'),
+      }).setRemark('取退货单 noteId，title 应为 ${noteId}(退)'),
       new QueryAction({
         name: '校验退货明细备注',
         url: '/app/noteItem/listNoteItem',

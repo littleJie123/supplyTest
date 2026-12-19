@@ -162,10 +162,12 @@ function checkInstockUpdateItems(items: any[]) {
   CheckUtil.expectNotNull(tomato, '应有番茄');
   CheckUtil.expectEqual((tomato.msg ?? []).indexOf('删除') >= 0, true, '番茄应是删除');
 
-  let apple = ofName('苹果');
-  CheckUtil.expectNotNull(apple, '应有苹果');
-  CheckUtil.expectEqual((apple.msg ?? []).indexOf('新增') >= 0, true, '苹果应是新增');
-  CheckUtil.expectEqual((apple.msg ?? []).join('').indexOf('新增苹果') >= 0, false, '历史不写备注');
+  let apple = ofName('新增苹果');
+  CheckUtil.expectNotNull(apple, '应有新增苹果');
+  let appleMsg = (apple.msg ?? []).join(' ');
+  CheckUtil.expectEqual(appleMsg.indexOf('->') >= 0, false, `新增数量/价格不带->：${appleMsg}`);
+  CheckUtil.expectEqual((apple.msg ?? []).length >= 2, true, `新增应有数量和价格：${appleMsg}`);
+  CheckUtil.expectEqual(appleMsg.indexOf('新增苹果') >= 0, false, '备注不进 msg');
 }
 
 function savePackSpec(name: string, mapKey: string, warehouseKey: WarehouseType): Action {
