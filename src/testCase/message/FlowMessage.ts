@@ -451,6 +451,7 @@ export default class extends TestCase {
         CheckUtil.expectEqual(notAccept.type, '警报')
         CheckUtil.expectEqual(notAccept.btns, undefined, '列表应去掉 btns')
         CheckUtil.expectEqual(notAccept.btnsJson?.[0]?.path, 'NoteList')
+        expectInstockBtn(notAccept.btnsJson?.[0]?.param, yesterdayYmd(), todayYmd(), '未接单')
         CheckUtil.expectEqual(notAccept.sysAddTime != null && notAccept.sysAddTime != '', true, '应返回格式化时间')
         CheckUtil.expectEqual(notAccept.alarmInfo, undefined, '列表不返回 alarmInfo')
         CheckUtil.expectEqual(notAccept.alarmInfoId, undefined, '列表不返回 alarmInfoId')
@@ -460,7 +461,7 @@ export default class extends TestCase {
         let monthRows = content.filter(item => item.title == monthTitle)
         CheckUtil.expectEqual(monthRows.length, 1, '月结只发一条')
         CheckUtil.expectEqual(monthRows[0].msg, `${lastMonthLabel()}有${monthCnt}笔已报货订单未入库，可能影响对账和月度成本。`)
-        CheckUtil.expectEqual(monthRows[0].btnsJson?.[0]?.param?.type, 'purcharse')
+        expectInstockBtn(monthRows[0].btnsJson?.[0]?.param, lastMonthBeginYmd(), lastMonthEndYmd(), '月结')
       },
       buildVariable(result) {
         let content: any[] = result.result.content ?? []
@@ -674,11 +675,45 @@ function monthDay(monthsAgo: number, day: number) {
   return formatTime(date)
 }
 
+function ymd(date: Date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function todayYmd() {
+  return ymd(new Date())
+}
+
+function yesterdayYmd() {
+  let date = new Date()
+  date.setDate(date.getDate() - 1)
+  return ymd(date)
+}
+
+function lastMonthBeginYmd() {
+  let date = new Date()
+  date.setDate(1)
+  date.setMonth(date.getMonth() - 1)
+  return ymd(date)
+}
+
+function lastMonthEndYmd() {
+  let date = new Date()
+  date.setDate(0)
+  return ymd(date)
+}
+
 function lastMonthLabel() {
   let date = new Date()
   date.setDate(1)
   date.setMonth(date.getMonth() - 1)
   return `${date.getFullYear()}年${date.getMonth() + 1}月`
+}
+
+function expectInstockBtn(param: any, begin: string, end: string, name: string) {
+  CheckUtil.expectEqual(param?.status, 'normal', `${name}应跳到待入库`)
+  CheckUtil.expectEqual(param?.type, 'purcharse', `${name}应查订货单`)
+  CheckUtil.expectEqual(param?.beginInstockOrCreateTime, begin, `${name}开始时间`)
+  CheckUtil.expectEqual(param?.endInstockOrCreateTime, end, `${name}结束时间`)
 }
 
 function yesterdayIsLastMonth() {
