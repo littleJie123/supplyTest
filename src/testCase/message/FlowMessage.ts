@@ -8,24 +8,24 @@ import Action from '../../action/Action'
 import QueryAction from '../../action/QueryAction'
 import LoginAdmin from '../../action/adminUser/LoginAdmin'
 
-const TITLE = '_test_通知'
-const TITLE_UPDATED = '_test_通知改'
-const MSG = '_test_通知内容'
-const MSG_UPDATED = '_test_通知内容改'
+const TITLE = '_test_公告'
+const TITLE_UPDATED = '_test_公告改'
+const MSG = '_test_公告内容'
+const MSG_UPDATED = '_test_公告内容改'
 const MATERIAL = '白菜'
 const ALARM_NOT_ACCEPT = '订单未被接单'
 
 /**
- * 通知、警报和供应商接单。
+ * 公告、任务和供应商接单。
  * 见同目录 FlowMessage.md。
  */
 export default class extends TestCase {
   constructor() {
-    super({ remark: '通知增删改查；供应商接单后未接单数量' })
+    super({ remark: '公告增删改查；供应商接单后未接单数量' })
   }
 
   getName(): string {
-    return '消息与通知'
+    return '消息与公告'
   }
 
   protected buildActions(): BaseTest[] {
@@ -37,27 +37,27 @@ export default class extends TestCase {
       }),
       new ListMaterial(),
       new SaveUserToken('storeToken', '记下门店 token'),
-      this.clearNotice('登录前清理_test_通知'),
+      this.clearNotice('登录前清理_test_公告'),
       new LoginAdmin(),
-      this.addNotice('新增通知', TITLE, MSG),
-      this.listAdmin('查到新增的通知', TITLE, {
+      this.addNotice('新增公告', TITLE, MSG),
+      this.listAdmin('查到新增的公告', TITLE, {
         msg: MSG,
-        type: '通知',
+        type: '公告',
         messageLevel: 'All',
         warehouseId: 0,
         usersId: 0,
         isRead: 0
       }),
-      this.updateNotice('修改通知', TITLE_UPDATED, MSG_UPDATED),
+      this.updateNotice('修改公告', TITLE_UPDATED, MSG_UPDATED),
       this.listAdmin('修改后按新标题能查到', TITLE_UPDATED, {
         msg: MSG_UPDATED,
-        type: '通知',
+        type: '公告',
         messageLevel: 'All'
       }),
       this.listAdmin('旧标题查不到', TITLE, null),
       new RestoreToken('storeToken', '恢复门店 token'),
       this.getTypes(),
-      this.listStore('门店能看到全员通知', TITLE_UPDATED, true),
+      this.listStore('门店能看到全员公告', TITLE_UPDATED, true, 0),
 
       ...this.createAndSend('未关联时发一单', 'unlinkNoteId'),
       this.assertLink('未关联订单没有关联单', 'unlinkNoteId', false),
@@ -122,7 +122,7 @@ export default class extends TestCase {
       this.setCreateTime('上月已入库单改到上月', 'monthInstockNoteId', monthDay(1, 15)),
       this.setCreateTime('上上月单改到上上月', 'beforeMonthNoteId', monthDay(2, 15)),
 
-      this.getCnt('首次统计未读并跑警报'),
+      this.getCnt('首次统计可见消息并跑警报'),
       this.listAlarms('未接单为2，月结只含上月未入库', 2),
 
       this.changeTo('supplierWarehouse', '供应商准备接单'),
@@ -134,23 +134,33 @@ export default class extends TestCase {
       this.getCnt('接单后再次统计'),
       this.listAlarms('供应商接单后未接单变为1', 1),
 
-      this.readAlarm('已读未接单警报', ALARM_NOT_ACCEPT),
-      this.listAlarmGone('已读后未接单警报消失', ALARM_NOT_ACCEPT),
-      this.assertAlarmClosed('已读后未接单警报关闭'),
+      this.readAlarm('已读未接单任务', ALARM_NOT_ACCEPT),
+      this.getCnt('已读后再次统计'),
+      this.listAlarmRead('已读后未接单任务仍显示', ALARM_NOT_ACCEPT),
+      this.assertAlarmStatus('已读后未接单警报仍打开', 'open'),
+
+      this.delAlarm('删除未接单任务'),
+      this.getCnt('任务删除后再次统计'),
+      this.listAlarmGone('删除后未接单任务消失', ALARM_NOT_ACCEPT),
+      this.assertAlarmStatus('删除后未接单警报关闭', 'close'),
 
       this.readNotice(),
-      this.listStore('已读后全员通知不再显示', TITLE_UPDATED, false),
+      this.getCnt('公告已读后再次统计'),
+      this.listStore('已读后全员公告仍显示', TITLE_UPDATED, true, 1),
+      this.delNoticeApp(),
+      this.getCnt('公告删除后再次统计'),
+      this.listStore('删除后全员公告不再显示', TITLE_UPDATED, false),
       new LoginAdmin(),
       this.delNotice(),
       this.listAdmin('删除后运营平台查不到', TITLE_UPDATED, null),
-      this.clearNotice('测试结束清理_test_通知')
+      this.clearNotice('测试结束清理_test_公告')
     ]
   }
 
   private clearNotice(name: string) {
     return new HttpAction({
       name,
-      remark: '删除 title 以 _test_ 开头的通知',
+      remark: '删除 title 以 _test_ 开头的公告',
       url: '/free/del',
       param: {
         table: 'message',
@@ -200,7 +210,7 @@ export default class extends TestCase {
 
   private delNotice() {
     return new HttpAction({
-      name: '删除通知',
+      name: '删除公告',
       url: '/admin/message/delMessage',
       param: {
         messageId: '${messageId}'
@@ -241,13 +251,14 @@ export default class extends TestCase {
     }, {
       check(result) {
         let types: string[] = result.result ?? []
-        CheckUtil.expectEqual(types.indexOf('警报') >= 0, true, '应包含警报')
-        CheckUtil.expectEqual(types.indexOf('通知') >= 0, true, '应包含通知')
+        CheckUtil.expectEqual(types.indexOf('任务') >= 0, true, '应包含任务')
+        CheckUtil.expectEqual(types.indexOf('公告') >= 0, true, '应包含公告')
       }
     })
   }
 
-  private listStore(name: string, title: string, shouldSee: boolean) {
+  private listStore(name: string, title: string, shouldSee: boolean, isRead?: number) {
+    let test = this
     return new HttpAction({
       name,
       url: '/app/message/listMessage',
@@ -258,15 +269,20 @@ export default class extends TestCase {
     }, {
       check(result) {
         let content: any[] = result.result.content ?? []
+        expectSort(content)
         let row = content.find(item => item.title == title)
-        CheckUtil.expectEqual(row != null, shouldSee, shouldSee ? '应看到通知' : '已读后不应看到通知')
+        CheckUtil.expectEqual(row != null, shouldSee, shouldSee ? '应看到公告' : '删除后不应看到公告')
         if (row != null) {
           CheckUtil.expectEqual(row.btns, undefined, '列表应去掉 btns')
           CheckUtil.expectEqual(row.btnsJson?.[0]?.name, '查看')
-          CheckUtil.expectEqual(row.type, '通知')
+          CheckUtil.expectEqual(row.type, '公告')
+          CheckUtil.expectEqual(row.isRead, isRead ?? 0, '公告已读标志')
           CheckUtil.expectEqual(row.sysAddTime != null && row.sysAddTime != '', true, '应返回格式化时间')
           CheckUtil.expectEqual(row.messageLevel, undefined, '列表不返回 messageLevel')
           CheckUtil.expectEqual(row.alarmInfo, undefined, '列表不返回 alarmInfo')
+        }
+        if (test.getVariable().messageCnt != null) {
+          CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '可见数量应等于列表条数')
         }
       }
     })
@@ -274,8 +290,19 @@ export default class extends TestCase {
 
   private readNotice() {
     return new HttpAction({
-      name: '通知设为已读',
+      name: '公告设为已读',
       url: '/app/message/readMessage',
+      param: {
+        messageId: '${messageId}',
+        warehouseGroupId: '${warehouse.warehouseGroupId}'
+      }
+    })
+  }
+
+  private delNoticeApp() {
+    return new HttpAction({
+      name: '客户端删除公告',
+      url: '/app/message/delMessage',
       param: {
         messageId: '${messageId}',
         warehouseGroupId: '${warehouse.warehouseGroupId}'
@@ -443,12 +470,14 @@ export default class extends TestCase {
     }, {
       check(result) {
         let content: any[] = result.result.content ?? []
-        CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '未读数量应等于列表条数')
+        expectSort(content)
+        CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '可见数量应等于列表条数')
         let notAcceptRows = content.filter(item => item.title == ALARM_NOT_ACCEPT)
         CheckUtil.expectEqual(notAcceptRows.length, 1, '未接单只发一条')
         let notAccept = notAcceptRows[0]
         CheckUtil.expectEqual(notAccept.msg, `${notAcceptCnt}笔订单发出已超过1小时，供应商尚未接单。`)
-        CheckUtil.expectEqual(notAccept.type, '警报')
+        CheckUtil.expectEqual(notAccept.type, '任务')
+        CheckUtil.expectEqual(notAccept.isRead, 0, '未接单应为未读')
         CheckUtil.expectEqual(notAccept.btns, undefined, '列表应去掉 btns')
         CheckUtil.expectEqual(notAccept.btnsJson?.[0]?.path, 'NoteList')
         expectInstockBtn(notAccept.btnsJson?.[0]?.param, yesterdayYmd(), todayYmd(), '未接单')
@@ -460,6 +489,8 @@ export default class extends TestCase {
         let monthTitle = `${lastMonthLabel()}订单未入库`
         let monthRows = content.filter(item => item.title == monthTitle)
         CheckUtil.expectEqual(monthRows.length, 1, '月结只发一条')
+        CheckUtil.expectEqual(monthRows[0].type, '任务')
+        CheckUtil.expectEqual(monthRows[0].isRead, 0, '月结应为未读')
         CheckUtil.expectEqual(monthRows[0].msg, `${lastMonthLabel()}有${monthCnt}笔已报货订单未入库，可能影响对账和月度成本。`)
         expectInstockBtn(monthRows[0].btnsJson?.[0]?.param, lastMonthBeginYmd(), lastMonthEndYmd(), '月结')
       },
@@ -554,7 +585,8 @@ export default class extends TestCase {
     })
   }
 
-  private listAlarmGone(name: string, title: string) {
+  private listAlarmRead(name: string, title: string) {
+    let test = this
     return new HttpAction({
       name,
       url: '/app/message/listMessage',
@@ -565,13 +597,48 @@ export default class extends TestCase {
     }, {
       check(result) {
         let content: any[] = result.result.content ?? []
+        expectSort(content)
+        CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '已读后数量仍应等于列表条数')
         let row = content.find(item => item.title == title)
-        CheckUtil.expectEqual(row == null, true, `${title} 已读后不应再出现`)
+        CheckUtil.expectEqual(row != null, true, `${title} 已读后仍应出现`)
+        CheckUtil.expectEqual(row.isRead, 1, `${title} 应为已读`)
+        CheckUtil.expectEqual(row.type, '任务')
       }
     })
   }
 
-  private assertAlarmClosed(name: string) {
+  private delAlarm(name: string) {
+    return new HttpAction({
+      name,
+      url: '/app/message/delMessage',
+      param: {
+        messageId: '${notAcceptMessageId}',
+        warehouseGroupId: '${warehouse.warehouseGroupId}'
+      }
+    })
+  }
+
+  private listAlarmGone(name: string, title: string) {
+    let test = this
+    return new HttpAction({
+      name,
+      url: '/app/message/listMessage',
+      param: {
+        warehouseId: '${warehouse.warehouseId}',
+        warehouseGroupId: '${warehouse.warehouseGroupId}'
+      }
+    }, {
+      check(result) {
+        let content: any[] = result.result.content ?? []
+        expectSort(content)
+        CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '删除后数量应等于列表条数')
+        let row = content.find(item => item.title == title)
+        CheckUtil.expectEqual(row == null, true, `${title} 删除后不应再出现`)
+      }
+    })
+  }
+
+  private assertAlarmStatus(name: string, status: string) {
     return new HttpAction({
       name,
       url: '/free/query',
@@ -596,7 +663,7 @@ export default class extends TestCase {
         let alarm = (result.result.alarm ?? [])[0]
         let rows: any[] = result.result.alarm_info ?? []
         let row = rows.find(item => item.alarmId == alarm?.alarmId)
-        CheckUtil.expectEqual(row?.status, 'close', '已读后警报应关闭')
+        CheckUtil.expectEqual(row?.status, status, `警报状态应为${status}`)
       }
     })
   }
@@ -709,9 +776,22 @@ function lastMonthLabel() {
   return `${date.getFullYear()}年${date.getMonth() + 1}月`
 }
 
+function expectSort(content: any[]) {
+  for (let i = 1; i < content.length; i++) {
+    let prev = content[i - 1]
+    let cur = content[i]
+    let prevRead = prev.isRead == 1 ? 1 : 0
+    let curRead = cur.isRead == 1 ? 1 : 0
+    CheckUtil.expectEqual(prevRead <= curRead, true, '列表应先按 isRead 正序')
+    if (prevRead == curRead) {
+      CheckUtil.expectEqual(prev.messageId >= cur.messageId, true, '相同已读状态应按 messageId 倒序')
+    }
+  }
+}
+
 function expectInstockBtn(param: any, begin: string, end: string, name: string) {
   CheckUtil.expectEqual(param?.status, 'normal', `${name}应跳到待入库`)
-  CheckUtil.expectEqual(param?.type, 'purcharse', `${name}应查订货单`)
+  CheckUtil.expectEqual(param?.type, undefined, `${name}不传 type`)
   CheckUtil.expectEqual(param?.beginInstockOrCreateTime, begin, `${name}开始时间`)
   CheckUtil.expectEqual(param?.endInstockOrCreateTime, end, `${name}结束时间`)
 }
