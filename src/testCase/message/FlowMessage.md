@@ -18,7 +18,7 @@
 
 1. `/app/message/getTypes` 包含「任务」和「公告」。
 2. 门店能看到全员公告。返回里是 `btnsJson`，没有 `btns`，并带 `isRead`。
-3. `/app/message/readMessage` 之后，这条公告仍出现，`isRead` 为 1。`getCnt` 仍计入。
+3. `/app/message/readMessage` 之后，这条公告仍出现，`isRead` 为 1。`getCnt` 不再计入。
 4. `/app/message/delMessage` 之后，这条公告不再出现。
 
 列表先按 `isRead` 正序，再按 `messageId` 倒序。
@@ -29,11 +29,11 @@
 
 门店与供应商仓关联后，再发两单。把这两单的创建时间改到昨天 12 点。另发一单保持当前时间，未满 1 小时，不计入。
 
-`/app/message/getCnt` 会先跑警报。统计范围和列表相同，已读也计入。列表里未接单消息只有一条，标题为 `订单未被接单`，类型为任务，内容为 `2笔订单发出已超过1小时，供应商尚未接单。` 查看按钮跳到待入库，`beginInstockOrCreateTime` 为昨天，`endInstockOrCreateTime` 为当天。
+`/app/message/getCnt` 会先跑警报。只统计未读。列表里未接单消息只有一条，标题为 `订单未被接单`，类型为任务，内容为 `2笔订单发出已超过1小时，供应商尚未接单。` 查看按钮跳到待入库，`beginInstockOrCreateTime` 为昨天，`endInstockOrCreateTime` 为当天。
 
 供应商对其中一单执行接单。餐厅单状态仍是 `normal`，关联单变为 `accept`。把 `alarm_info.runTime` 拨回后再次统计，未接单变为 1。
 
-已读这条任务后，列表仍显示，`isRead` 为 1，对应 `alarm_info.status` 仍为 `open`。删除这条任务后，列表不再显示，对应 `alarm_info.status` 为 `close`。
+已读这条任务后，列表仍显示，`isRead` 为 1，对应 `alarm_info.status` 为 `close`。删除这条任务后，列表不再显示，警报保持 `close`。
 
 ## 月结
 

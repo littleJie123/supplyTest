@@ -137,7 +137,7 @@ export default class extends TestCase {
       this.readAlarm('已读未接单任务', ALARM_NOT_ACCEPT),
       this.getCnt('已读后再次统计'),
       this.listAlarmRead('已读后未接单任务仍显示', ALARM_NOT_ACCEPT),
-      this.assertAlarmStatus('已读后未接单警报仍打开', 'open'),
+      this.assertAlarmStatus('已读后未接单警报关闭', 'close'),
 
       this.delAlarm('删除未接单任务'),
       this.getCnt('任务删除后再次统计'),
@@ -282,7 +282,7 @@ export default class extends TestCase {
           CheckUtil.expectEqual(row.alarmInfo, undefined, '列表不返回 alarmInfo')
         }
         if (test.getVariable().messageCnt != null) {
-          CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '可见数量应等于列表条数')
+          CheckUtil.expectEqual(unreadCnt(content), test.getVariable().messageCnt, '未读数量应等于列表未读条数')
         }
       }
     })
@@ -471,7 +471,7 @@ export default class extends TestCase {
       check(result) {
         let content: any[] = result.result.content ?? []
         expectSort(content)
-        CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '可见数量应等于列表条数')
+        CheckUtil.expectEqual(unreadCnt(content), test.getVariable().messageCnt, '未读数量应等于列表未读条数')
         let notAcceptRows = content.filter(item => item.title == ALARM_NOT_ACCEPT)
         CheckUtil.expectEqual(notAcceptRows.length, 1, '未接单只发一条')
         let notAccept = notAcceptRows[0]
@@ -598,7 +598,8 @@ export default class extends TestCase {
       check(result) {
         let content: any[] = result.result.content ?? []
         expectSort(content)
-        CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '已读后数量仍应等于列表条数')
+        CheckUtil.expectEqual(unreadCnt(content), test.getVariable().messageCnt, '已读后未读数量应等于列表未读条数')
+        CheckUtil.expectEqual(content.length > test.getVariable().messageCnt, true, '已读后列表条数应大于未读数量')
         let row = content.find(item => item.title == title)
         CheckUtil.expectEqual(row != null, true, `${title} 已读后仍应出现`)
         CheckUtil.expectEqual(row.isRead, 1, `${title} 应为已读`)
@@ -631,7 +632,7 @@ export default class extends TestCase {
       check(result) {
         let content: any[] = result.result.content ?? []
         expectSort(content)
-        CheckUtil.expectEqual(content.length, test.getVariable().messageCnt, '删除后数量应等于列表条数')
+        CheckUtil.expectEqual(unreadCnt(content), test.getVariable().messageCnt, '删除后未读数量应等于列表未读条数')
         let row = content.find(item => item.title == title)
         CheckUtil.expectEqual(row == null, true, `${title} 删除后不应再出现`)
       }
@@ -774,6 +775,10 @@ function lastMonthLabel() {
   date.setDate(1)
   date.setMonth(date.getMonth() - 1)
   return `${date.getFullYear()}年${date.getMonth() + 1}月`
+}
+
+function unreadCnt(content: any[]) {
+  return content.filter(row => row.isRead != 1).length
 }
 
 function expectSort(content: any[]) {
